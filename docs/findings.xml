@@ -10,7 +10,2189 @@
 <atom:link href="https://hymnstats.joeystanley.com/findings.xml" rel="self" type="application/rss+xml"/>
 <description>Trends, patterns, stats, and trivia about LDS hymns. Based on data collected from over 25,000 sacrament meetings.</description>
 <generator>quarto-1.9.38</generator>
-<lastBuildDate>Thu, 26 Mar 2026 06:00:00 GMT</lastBuildDate>
+<lastBuildDate>Mon, 02 Aug 2027 06:00:00 GMT</lastBuildDate>
+<item>
+  <title>Predicting the popularity of the seventh batch of hymns</title>
+  <dc:creator>Joey Stanley</dc:creator>
+  <link>https://hymnstats.joeystanley.com/posts/seventh_batch_predictions/</link>
+  <description><![CDATA[ 
+
+
+
+
+<!-- ```{r, include = FALSE} -->
+<!-- knitr::opts_chunk$set(include = FALSE, -->
+<!--                       echo = FALSE, -->
+<!--                       fig.width = 8, -->
+<!--                       cache = TRUE, -->
+<!--                       eval = FALSE) -->
+<!-- library(tidyverse) -->
+<!-- rmarkdown::render("../../_scripts/analysis_functions.Rmd") -->
+<!-- library(gt) -->
+<!-- library(broom) -->
+<!-- ``` -->
+<!-- Recently I did [a statistical analysis](/posts/new_hymns_general) of the first five batches of new hymns so that I could see perhaps what makes a hymn more or less popular. I found that things like whether it's an SATB arrangement, whether it's a sacrament hymn, and a few other things correlated with how often a hymn was sung. When the sixth batch came out, I used that statistical model to [predict](/posts/sixth_batch_predictions) which hymns would be popular. I was a little off on the most popular ones from the batch, but generally did alright. Now I'll take what I learned from that prediction and see if I can produce a better prediction for the seventh batch. -->
+<!-- :::{.callout-note} -->
+<!-- I am planning on keeping this post stagnant until the seventh batch comes out, at which point I will revisit my predictions and see how I did. -->
+<!-- ::: -->
+<!-- ## Revisiting the statistical model -->
+<!-- In a [previous post](/posts/new_hymns_general), I fit a statistical model to the first five batches. Specifically, I looked at what proportion of sacrament meetings each hymns was sung in since its respective release date. To help explain/predict that number, I had the model account for the following variables: -->
+<!-- ```{r} -->
+<!-- get_n_times_sung <- function(.hymn_num) { -->
+<!--     freqs |>  -->
+<!--         filter(hymn_num == .hymn_num) |>  -->
+<!--         nrow() -->
+<!-- } -->
+<!-- get_n_meetings_since_release <- function(.date) { -->
+<!--     freqs |>  -->
+<!--         filter(date >= .date) |>  -->
+<!--         distinct(meeting_id) |>  -->
+<!--         nrow() -->
+<!-- } -->
+<!-- satb_hymns <- c(1, 3, 5, 7, 8,  -->
+<!--                 10, 13, 14, 15, 16, -->
+<!--                 19, 20, 22, 23, 25, 27, 29, 31, -->
+<!--                 32, 33, 37, 38, 40, 41, -->
+<!--                 42, 43, 45, 48, 50, 51, -->
+<!--                 52, 55, 58, 59, 61, 62, -->
+<!--                 201, 202, 203, 205, 206, 207, 208) + 1000 -->
+<!-- nonsatb_hymns <- c(2, 4, 6, 9, -->
+<!--                    11, 12, 17, 18,  -->
+<!--                    21, 24, 26, 28, 30, -->
+<!--                    34, 35, 36, 39, -->
+<!--                    44, 46, 47, 49, -->
+<!--                    53, 54, 56, 57, 60,  -->
+<!--                    204, 209) + 1000 -->
+<!-- weekly_results <- name_num_lookup |>  -->
+<!--     filter(hymn_num %in% c(1000:1051, 1201:1209)) |>  -->
+<!--     mutate(hymn_num = as.integer(hymn_num)) |>  -->
+<!--     # Basic info -->
+<!--     mutate(batch = case_when(hymn_num %in% batch1_hymn_nums ~ "batch1", -->
+<!--                              hymn_num %in% batch2_hymn_nums ~ "batch2", -->
+<!--                              hymn_num %in% batch3_hymn_nums ~ "batch3", -->
+<!--                              hymn_num %in% batch4_hymn_nums ~ "batch4", -->
+<!--                              hymn_num %in% batch5_hymn_nums ~ "batch5"), -->
+<!--            batch = ordered(batch), -->
+<!--            release_date = case_when(hymn_num %in% batch1_hymn_nums ~ batch1_release_date, -->
+<!--                                     hymn_num %in% batch2_hymn_nums ~ batch2_release_date, -->
+<!--                                     hymn_num %in% batch3_hymn_nums ~ batch3_release_date, -->
+<!--                                     hymn_num %in% batch4_hymn_nums ~ batch4_release_date, -->
+<!--                                     hymn_num %in% batch5_hymn_nums ~ batch5_release_date)) |>  -->
+<!--     # Get the basic info -->
+<!--     mutate(times_sung = map_int(hymn_num, get_n_times_sung), -->
+<!--            sundays_since_release = floor(as.numeric((batch6_release_date - release_date)/7)), -->
+<!--            meetings_since_release = map_int(release_date, get_n_meetings_since_release)) |>  -->
+<!--     # Now get proportions -->
+<!--     mutate(times_per_sunday = times_sung / sundays_since_release, -->
+<!--            prop_wards = times_sung / meetings_since_release) |>  -->
+<!--     # Mark the holidays and other special hymns (not used in plot) -->
+<!--     mutate(is_christmas = hymn_num %in% c(1018, 1202, 1203, 1204, 1207, 1208, 1209), -->
+<!--            is_easter    = hymn_num %in% c(1201, 1205, 1206), -->
+<!--            is_sacrament = hymn_num %in% c(1003, 1007, 1008, 1009, 1016, 1017, 1041, 1043), -->
+<!--            is_spiritual = hymn_num %in% c(1028, 1037, 1206, 1208), -->
+<!--            existing_lds = hymn_num %in% c(1001, 1002, 1004, 1009,  -->
+<!--                                           1011, 1014, 1017, 1018, -->
+<!--                                           1020, 1021, 1022, 1054,  -->
+<!--                                           1057,),  -->
+<!--            other_lang_lds = hymn_num %in% c( -->
+<!--                1013, 1029, # Swedish (1053 is Swedish but is new) -->
+<!--                1031, # Dutch -->
+<!--                1033, 1204, # Spanish -->
+<!--                1045, # Tongan -->
+<!--                1202, # French -->
+<!--                1207 # German -->
+<!--            ), -->
+<!--            existing_christian = hymn_num %in% c(1001, 1003, 1005,  -->
+<!--                                                 1010, 1013, 1014, 1015, 1016,  -->
+<!--                                                 1023, 1025, 1028,  -->
+<!--                                                 1037, 1038, 1040, -->
+<!--                                                 1042, 1046, 1050, -->
+<!--                                                 1201, 1202, 1203, 1206, 1207), -->
+<!--            is_satb  = hymn_num %in% satb_hymns, -->
+<!--            new_flow = hymn_num %in% c(1009, 1024, 1053, 1030, 1209)) #1202, 1206, 1208 -->
+<!-- ``` -->
+<!-- ```{r} -->
+<!-- # Do a BoxCox transformation -->
+<!-- (boxcox_lambda <- BoxCoxLambda(weekly_results$prop_wards)) -->
+<!-- weekly_results <- weekly_results |>  -->
+<!--     mutate(prop_wards_trans = BoxCox(prop_wards, lambda = boxcox_lambda)) -->
+<!-- ``` -->
+<!-- ```{r} -->
+<!-- mdl <- weekly_results |>  -->
+<!--     mutate(batch = as.character(batch)) |>  -->
+<!--     lm(prop_wards_trans ~ batch + is_satb + new_flow +  -->
+<!--            is_sacrament +  -->
+<!--            existing_lds + other_lang_lds + existing_christian +  -->
+<!--            is_spiritual + is_christmas + is_easter, data = _) -->
+<!-- ``` -->
+<!-- * what batch it's in -->
+<!-- * whether it's arranged in SATB or in unison -->
+<!-- * whether it's a sacrament hymn -->
+<!-- * whether it's a Christmas hymn -->
+<!-- * whether it's an Easter hymn -->
+<!-- * whether it has some "flow" like interludes, DS al Codas, or special endings -->
+<!-- * whether it has been previously appeared in an LDS publication -->
+<!-- * whether it's an African American spiritual -->
+<!-- * whether it's a translation of a hymn in another language's hymnal -->
+<!-- * whether it's otherwise an existing Christian hymn -->
+<!-- ```{r} -->
+<!-- summary(mdl) -->
+<!-- ``` -->
+<!-- I found that the batch was the strongest strong predictor. Other strong factors were whether it's a sacrament hymn, whether it's arranged in SATB format, and whether it's an Easter hymn, whether it has already appeared in a Latter-day Saint publication. So, let's see what that means for the sixth batch. -->
+<!-- ## Coding the sixth batch of hymns -->
+<!-- Here are the sixth batch of hymns and how I coded them. I'll assume the most common configuration of properties (SATB, non-sacrament, non-Christmas, non-Easter, no special flow, not previously published, not an African American spiritual, not a translation, and not an otherwise existing Christian hymn) and will mention it only if it deviates from that. -->
+<!-- * <hymn>Joyfully Bound (#1052)</hymn>: This hymn is tagged as a sacrament hymn. -->
+<!-- * <hymn>My Covenants (#1053)</hymn>: This is not an SATB arrangement and has a non-traditional flow. While it was originally written in Swedish, it hasn't previously appeared in the Swedish hymnal, so I haven't tagged as being a new translation an existing hymn. -->
+<!-- * <hymn>When I Am Baptized (#1054)</hymn>: This is not an SATB arrangement and already existed in the *Children's Songbook*. -->
+<!-- * <hymn>The Power of the Holy Ghost (#1055)</hymn>: This is coded for all default properties. -->
+<!-- * <hymn>Elijah and the Still, Small Voice (#1056)</hymn>: This not an SATB arrangement. -->
+<!-- * <hymn>Jesus Is My Shepherd (#1057)</hymn>: This is not an SATB arrangement and has a non-traditional flow. -->
+<!-- * <hymn>My Song in the Night (#1058)</hymn>: The text and tune of this hymn was borrowed from already-existing non--Latter-day Saint sources. -->
+<!-- * <hymn>This Is My Father's World (#1059)</hymn>: The text and tune of this hymn was borrowed from already-existing non--Latter-day Saint sources. -->
+<!-- * <hymn> Build an Ark (#1060)</hymn>: This is not an SATB arrangement, has a non-traditional flow, and was previously published in the [September 2010 issue of the *Friend*](https://www.churchofjesuschrist.org/study/friend/2010/09/build-an-ark?lang=eng). -->
+<!-- * <hymn>Love Will Bless Our Home (#1061)</hymn>: This is coded for all default properties. -->
+<!-- * <hymn>Lord, Accept Our Humble Fast (#1062)</hymn>: This is coded for all default properties. -->
+<!-- * <hymn>Long Ago, Within a Garden (#1210)</hymn>: This is an Easter hymn. -->
+<!-- ```{r} -->
+<!-- batch6_preds <- name_num_lookup |>  -->
+<!--     filter(hymn_num %in% batch6_hymn_nums) |>  -->
+<!--     mutate( -->
+<!--         batch = "batch5", -->
+<!--         is_satb = !hymn_num %in% c(1053, 1054, 1056, 1057), -->
+<!--         new_flow = hymn_num %in% c(1053, 1054, 1060), -->
+<!--         is_sacrament = hymn_num %in% c(1052), -->
+<!--         existing_lds = hymn_num %in% c(1054, 1060), -->
+<!--         other_lang_lds = FALSE, -->
+<!--         existing_christian = hymn_num %in% c(1058, 1059), -->
+<!--         is_spiritual = FALSE, -->
+<!--         is_christmas = FALSE, -->
+<!--         is_easter = hymn_num %in% 1210) %>% -->
+<!--     # now get the predicted values -->
+<!--     mutate(pred = predict(mdl, newdata = .)) |>  -->
+<!--     mutate(prop_wards = BoxCoxInv(pred, lambda = boxcox_lambda)) |>  -->
+<!--     print() -->
+<!-- # View(batch6_preds) -->
+<!-- ``` -->
+<!-- ## Predictions for the sixth batch -->
+<!-- So, what I've done is take this information about each hymn and used the model to make predictions about how popular each hymn will be. The result is this plot here. This plot shows the *actual* rate of frequency of the first five batches of hymns in sacrament meetings, after accounting for when they came out. Interspersed in yellow are the sixth batch hymns. -->
+<!-- ```{r, include = TRUE, fig.height = 9, fig.width = 8} -->
+<!-- weekly_results |>  -->
+<!--     # Add the batch6 -->
+<!--     bind_rows(batch6_preds) |> -->
+<!--     mutate(batch = if_else(hymn_num %in% batch6_hymn_nums, "batch6", batch)) |>  -->
+<!--     # do all the rest as before -->
+<!--     arrange(prop_wards) |>  -->
+<!--     mutate(label = paste0(hymn_name, " (", hymn_num, ")"), -->
+<!--            label = fct_inorder(label)) |>  -->
+<!--     ggplot(aes(prop_wards, label, color = batch)) +  -->
+<!--     geom_point() + -->
+<!--     geom_text(aes(label = label), hjust = 1, nudge_x = -0.0005, size = 3, show.legend = FALSE) + -->
+<!--     scale_x_continuous(breaks = seq(0, 0.05, 0.005), -->
+<!--                        labels = percent, -->
+<!--                        expand = expansion(0, c(0.02, 0.001))) + -->
+<!--     scale_y_discrete(breaks = NULL) + -->
+<!--     scale_color_brewer(palette = "Set2") + -->
+<!--     labs(title = "Predicted popularity of the sixth batch of hymns", -->
+<!--          subtitle = "Shown in the context of how popular the first five batches have been", -->
+<!--          x = "Percent of wards since hymns' respective release dates", -->
+<!--          y = NULL) + -->
+<!--     theme_minimal() +  -->
+<!--     theme(axis.text.y = element_blank(), -->
+<!--           legend.position = c(0.8, 0.5), -->
+<!--           legend.background = element_rect(fill = "white", color = "gray50"), -->
+<!--           legend.text = element_text(size = 10)) +  -->
+<!--     guides(color = guide_legend(override.aes = list(size = 4))) -->
+<!-- ``` -->
+<!-- The sixth batch hymns are spread out over the bottom half of the plot. The hymn that is predicted to be most common is <hymn>Joyfully Bound (#1052)</hymn>, probably because it's coded as a sacrament hymn and sacrament hymns inherently tend to be more commonly sung. However, I feel like it's a bit more upbeat than other sacrament hymns so I wonder if that'll affect how much it's sung. -->
+<!-- The next most popular hymn is predicted to be <hymn>Build an Ark (#1060)</hymn>. While it does have a non-traditional flow and it's arranged for unison singing, I think the fact that it was previously published is what made it the most likely. Surprisingly, <hymn>When I Am Baptized (#1054)</hymn> which is also in unison and previously published but also has a traditional flow, and it's interesting that that appears to be a strike against it. For what it's worth, I think because that hymn is traditionally sung at baptisms or in primary, I think it is reasonable to expect it to be relatively uncommon as a congregational hymn in sacrament meeting, but you never know! -->
+<!-- Next, we have <hymn>Lord, Accept Our Humble Fast (#1062)</hymn>, <hymn>Love Will Bless Our Home (#1061)</hymn>, and <hymn>The Power of the Holy Ghost (#1055)</hymn>. These are all coded identically with the default properties, so they are predicted to have similar frequencies. A little bit further down is <hymn>My Song in the Night (#1058)</hymn> and <hymn>This Is My Father's World (#1059)</hymn> which are borrowed hymns. Such borrowed hymns that were new in the 1985 hymnal [tended to be more common](/posts/new_to_1985) than other kinds of new hymns. -->
+<!-- Close to the bottom we have <hymn>Jesus Is My Shepherd (#1057)</hymn> and <hymn>Elijah and the Still, Small Voice (#1056)</hymn>. They both are arranged in unison but the second one has a nontraditional flow to it. Unlike <hymn>When I Am Baptized (#1054)</hymn> though, it was not previously published, so that's the strike against it.  -->
+<!-- Finally, we have <hymn>My Covenants (#1053)</hymn> and <hymn>Long Ago, Within a Garden (#1210)</hymn>. The first is in unison and has a non-traditional flow, but it wasn't previously published in an LDS publication (as far as I know). The last one is an Easter hymn, although, since Easter is coming up, we might see it more popular than expected.  -->
+<!-- ```{r} -->
+<!-- summary(mdl)$coefficients |>  -->
+<!--     as_tibble() |>  -->
+<!--     select(estimate = Estimate) |>  -->
+<!--     head(5) |>  -->
+<!--     rowid_to_column("batch") |>  -->
+<!--     mutate(intercept = head(estimate, 1), -->
+<!--            estimate = if_else(batch == 1, estimate, intercept + estimate)) |>  -->
+<!--     ggplot(aes(batch, estimate)) +  -->
+<!--     geom_point() -->
+<!-- ``` -->
+<!-- Here is a summary of how popular I suspect the sixth batch hymns will be. -->
+<!-- ```{r, include = TRUE} -->
+<!-- batch6_preds |>  -->
+<!--     arrange(-prop_wards) |>  -->
+<!--     mutate(label = paste0(hymn_name, " (", hymn_num, ")"), -->
+<!--            prop_wards = paste0(str_pad(round(prop_wards * 100, 2), width = 4, side = "right", pad = "0"), "%")) |>  -->
+<!--     select(`hymn` = label, `percent of sacrament meetings` = prop_wards) |>  -->
+<!--     gt() |>  -->
+<!--     tab_header(title = "Predicted percent of sacrament meetings each hymn from the 6th batch of hymns will be sung in between their release and when the 7th batch comes out", -->
+<!--                subtitle = "Predictions are made February 27th based on frequency information for the first five batches of hymns.") |>  -->
+<!--     opt_align_table_header(align = "left") |>  -->
+<!--     tab_footnote(footnote = "For context, the most popular new hymns range between 1% and 3% of sacrament meetings.") -->
+<!-- ``` -->
+<!-- :::{.callout-note} -->
+<!-- An important caveat is that all of these hymns come from the sixth batch which is a variable that the previous model hasn't encountered. If the trend continues, where each batch is less popular than the one before it, we may see that these numbers are inflated estimates and the hymns may in fact be even less popular.  -->
+<!-- ::: -->
+<!-- The cool thing about this prediction is that *surely* my guesses will be off. That means that there are idiosyncratic things about each hymn that was not accounted for in the model. Sometimes people just like certain hymns and don't like others. The ones that show up right next to each other in the plot I think serve as interesting mini case studies because the actual numbers will diverge from these predicted values, which makes them useful points of comparison with each other and may help me figure out what those hidden predictor variables are.  -->
+<!-- ## How did I do? -->
+<!-- Everything above was written on February 27, 2026 soon after the sixth batch was released, before I look at any frequency data, and has been unchanged since then. Everything in this section was written after the seventh batch was released, around July 28, 2026. Let's see how I did. -->
+<!-- The following table shows the predicted frequency of each hymn compared to its actual frequency. This is in terms of estimated percent of sacrament meetings since February that each hymn has been sung in. I've put them in order of their predicted frequency. -->
+<!-- ```{r} -->
+<!-- batch6_actual <- name_num_lookup |>  -->
+<!--     filter(hymn_num %in% batch6_hymn_nums) |>  -->
+<!--     mutate(hymn_num = as.integer(hymn_num)) |>  -->
+<!--     # Basic info -->
+<!--     mutate(batch = "batch6", -->
+<!--            release_date = batch6_release_date) |>  -->
+<!--     # Get the basic info -->
+<!--     mutate(times_sung = map_int(hymn_num, get_n_times_sung), -->
+<!--            sundays_since_release = floor(as.numeric((today() - release_date)/7)), -->
+<!--            meetings_since_release = map_int(release_date, get_n_meetings_since_release)) |>  -->
+<!--     # Now get proportions -->
+<!--     mutate(times_per_sunday = times_sung / sundays_since_release, -->
+<!--            prop_wards = times_sung / meetings_since_release) -->
+<!-- ``` -->
+<!-- ```{r, include=TRUE} -->
+<!-- predicted_df <- batch6_preds |>  -->
+<!--     arrange(-prop_wards) |>  -->
+<!--     select(hymn_num, `predicted` = prop_wards) -->
+<!-- actual_df <- batch6_actual |>  -->
+<!--     select(hymn_num, `actual` = prop_wards) -->
+<!-- pred_vs_actual <- actual_df |>  -->
+<!--     left_join(predicted_df, by = "hymn_num") |>  -->
+<!--     left_join(name_num_lookup, by = "hymn_num") |>  -->
+<!--     arrange(-predicted) |>  -->
+<!--     mutate(difference = actual - predicted) -->
+<!-- pred_vs_actual |>  -->
+<!--     mutate(label = paste0(hymn_name, " (", hymn_num, ")"), -->
+<!--            across(c(actual, predicted, difference), ~paste0(str_pad(round(. * 100, 2),  -->
+<!--                                                     width = 4, side = "right", pad = "0"), "%"))) |>  -->
+<!--     select(Hymn = label, predicted, actual, difference) |>  -->
+<!--     gt() |>  -->
+<!--     tab_header(title = "Predicted percent of sacrament meetings and actual percent of sacrament meeting each hymn from the 6th batch of hymns", -->
+<!--                subtitle = "Predictions are made February 27th based on frequency information for the first five batches of hymns. Actual results based on data collected through July 23rd.") |>  -->
+<!--     opt_align_table_header(align = "left") |>  -->
+<!--     tab_footnote(footnote = "For context, the most popular new hymns range between 1% and 3% of sacrament meetings.") -->
+<!-- ``` -->
+<!-- In June, I predicted that <hymn>`r hymn(1052)`</hymn> would be the most common, in large part because it's tagged as a sacrament hymn. Next was <hymn>`r hymn(1060)`</hymn>, partly because it had already been released in a church publication before. As it turns out though, the most commonly sung hymn from the sixth batch was <hymn>`r hymn(1061)`</hymn>. I suspect it was because it was somewhat popular around Mother's Day and Father's Day. But, once we get data from a full year, the influence of those two Sundays will level out, and it might be overtaken by another hymn. The next most common hymn was <hymn>`r hymn(1062)`</hymn>, which saw a small spike on each Fast Sunday. I didn't anticipate either of those when I made my predictions and I'll have to incorporate them into future predictions. -->
+<!-- ```{r, include = FALSE} -->
+<!-- # Not a strong correlation I don't think. -->
+<!-- pred_vs_actual |>  -->
+<!--     ggplot(aes(predicted, actual)) +  -->
+<!--     geom_point() +  -->
+<!--     geom_abline() +  -->
+<!--     geom_text(aes(label = hymn_name), nudge_x = 0.0001, hjust = 0) +  -->
+<!--     scale_x_continuous(labels = label_percent()) +  -->
+<!--     scale_y_continuous(labels = label_percent()) -->
+<!-- # This makes sense I think because of just a floor effect. -->
+<!-- # I don't think this really says anything. -->
+<!-- pred_vs_actual |>  -->
+<!--     ggplot(aes(predicted, difference)) +  -->
+<!--     geom_point() +  -->
+<!--     geom_text(aes(label = hymn_name), nudge_x = 0.0001, hjust = 0) +  -->
+<!--     scale_x_continuous(labels = label_percent()) +  -->
+<!--     scale_y_continuous(labels = label_percent()) -->
+<!-- ``` -->
+<!-- While I didn't get the top two right, I did accurately predict the five or so least commonly sung hymns. <hymn>`r hymn(1053)`</hymn>, <hymn>`r hymn(1054)`</hymn>, <hymn>`r hymn(1056)`</hymn>, <hymn>`r hymn(1057)`</hymn>, (unsurprisingly since it's an Easter hymn) <hymn>`r hymn(1210)`</hymn>, and to a lesser extent <hymn>`r hymn(1058)`</hymn> were predicted to be unpopular, and that turned out to be true. These were predicted to be less popular because they were either hymns borrowed from other denominations (which tend to be less popular than original Latter-day Saint compositions), because they're arranged in unison (and are sometimes seen by some people as being "for kids" and therefore not appropriate for sacrament meeting), have a nontraditional flow, and/or were not previously published.  -->
+<!-- Something that is definitely noteworthy is that, with the exception of <hymn>`r hymn(1061)`</hymn>, all hymns were sung less often than I expected. In my predictions, I did say outright that all the numbers are likely inflated because each batch seems to be less common than the one previous. So, I did get that part of my prediction right. In retrospect, I should have accounted for this difference by subtracting each prediction by some amount, but I didn't really know how to calcuate what what would be. So, I'll have to take that into account for the next batch. -->
+<!-- So, here is the same plot as above where I show how popular I guessed each new hymn would be.  -->
+<!-- ::: {.panel-tabset} -->
+<!-- ```{r} -->
+<!-- make_new_hymns_plot <- function(.df, .title) { -->
+<!--     .df |>  -->
+<!--     arrange(prop_wards) |>  -->
+<!--     mutate(label = paste0(hymn_name, " (", hymn_num, ")"), -->
+<!--            label = fct_inorder(label)) |>  -->
+<!--     ggplot(aes(prop_wards, label, color = batch)) +  -->
+<!--     geom_point() + -->
+<!--     geom_text(aes(label = label), hjust = 1, nudge_x = -0.0005, size = 3, show.legend = FALSE) + -->
+<!--     scale_x_continuous(breaks = seq(0, 0.05, 0.005), -->
+<!--                        labels = percent, -->
+<!--                        expand = expansion(0, c(0.02, 0.001))) + -->
+<!--     scale_y_discrete(breaks = NULL) + -->
+<!--     scale_color_brewer(palette = "Set2") + -->
+<!--     labs(title = .title, -->
+<!--          subtitle = "Shown in the context of how popular the first five batches have been", -->
+<!--          x = "Percent of wards since hymns' respective release dates", -->
+<!--          y = NULL) + -->
+<!--     theme_minimal() +  -->
+<!--     theme(axis.text.y = element_blank(), -->
+<!--           legend.position = c(0.8, 0.5), -->
+<!--           legend.background = element_rect(fill = "white", color = "gray50"), -->
+<!--           legend.text = element_text(size = 10)) +  -->
+<!--     guides(color = guide_legend(override.aes = list(size = 4))) -->
+<!-- } -->
+<!-- ``` -->
+<!-- ### Predicted -->
+<!-- ```{r, include = TRUE, fig.height = 9, fig.width = 8} -->
+<!-- weekly_results |>  -->
+<!--     # Add the batch6 -->
+<!--     bind_rows(batch6_preds) |> -->
+<!--     mutate(batch = if_else(hymn_num %in% batch6_hymn_nums, "batch6", batch)) |>  -->
+<!--     make_new_hymns_plot(.title = "Predicted popularity of the sixth batch of hymns") -->
+<!-- ``` -->
+<!-- ### Actual -->
+<!-- ```{r, include = TRUE, fig.height = 9, fig.width = 8} -->
+<!-- weekly_results |>  -->
+<!--     bind_rows(batch6_actual) |> -->
+<!--     make_new_hymns_plot(.title = "Actual popularity of the sixth batch of hymns") -->
+<!-- ``` -->
+<!-- ::: -->
+<!-- ## Conclusion -->
+<!-- In this post, I took frequency data from the first five batches to make predictions about the popularity of the sixth batch of hymns. The statistics suggest that <hymn>Joyfully Bound (#1052)</hymn> and <hymn>Build an Ark (#1060)</hymn> would be the most popular from this batch. In reality, <hymn>`r hymn(1061)`</hymn> and <hymn>`r hymn(1062)`</hymn> were the most common. However, most of my guesses were fairly close, although they were almost all inflated by a little bit. I look forward to learning from this and making more accurate predictions for the seventh batch! -->
+
+
+
+ ]]></description>
+  <category>general</category>
+  <category>frequency</category>
+  <category>new hymns</category>
+  <guid>https://hymnstats.joeystanley.com/posts/seventh_batch_predictions/</guid>
+  <pubDate>Mon, 02 Aug 2027 06:00:00 GMT</pubDate>
+</item>
+<item>
+  <title>The Seventh Batch of New Hymns!</title>
+  <dc:creator>Joey Stanley</dc:creator>
+  <link>https://hymnstats.joeystanley.com/posts/new_hymns_batch7/</link>
+  <description><![CDATA[ 
+
+
+
+
+<p>On July 23, 2026, the church <a href="">released</a> the seventh batch of new hymns. In previous posts, I have covered in detail the previous batches of hymns and how they were incorporated into sacrament meetings. This page covers period since when the seventh batch came out until October 29th when the eighth batch came out.</p>
+<p>Currently I have data from 10,765 sacrament meetings from 1,221 wards between July 23 and October 25, 2026. Here’s how much data I have for each week so far, just so you have an idea of what I’m working with.</p>
+<div class="cell">
+<div class="cell-output-display">
+<div id="ghiujkdxqk" style="padding-left:0px;padding-right:0px;padding-top:10px;padding-bottom:10px;overflow-x:auto;overflow-y:auto;width:auto;height:auto;">
+<style>#ghiujkdxqk table {
+  font-family: system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#ghiujkdxqk thead, #ghiujkdxqk tbody, #ghiujkdxqk tfoot, #ghiujkdxqk tr, #ghiujkdxqk td, #ghiujkdxqk th {
+  border-style: none;
+}
+
+#ghiujkdxqk p {
+  margin: 0;
+  padding: 0;
+}
+
+#ghiujkdxqk .gt_table {
+  display: table;
+  border-collapse: collapse;
+  line-height: normal;
+  margin-left: auto;
+  margin-right: auto;
+  color: #333333;
+  font-size: 16px;
+  font-weight: normal;
+  font-style: normal;
+  background-color: #FFFFFF;
+  width: auto;
+  border-top-style: solid;
+  border-top-width: 2px;
+  border-top-color: #A8A8A8;
+  border-right-style: none;
+  border-right-width: 2px;
+  border-right-color: #D3D3D3;
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #A8A8A8;
+  border-left-style: none;
+  border-left-width: 2px;
+  border-left-color: #D3D3D3;
+}
+
+#ghiujkdxqk .gt_caption {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+#ghiujkdxqk .gt_title {
+  color: #333333;
+  font-size: 125%;
+  font-weight: initial;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 5px;
+  padding-right: 5px;
+  border-bottom-color: #FFFFFF;
+  border-bottom-width: 0;
+}
+
+#ghiujkdxqk .gt_subtitle {
+  color: #333333;
+  font-size: 85%;
+  font-weight: initial;
+  padding-top: 3px;
+  padding-bottom: 5px;
+  padding-left: 5px;
+  padding-right: 5px;
+  border-top-color: #FFFFFF;
+  border-top-width: 0;
+}
+
+#ghiujkdxqk .gt_heading {
+  background-color: #FFFFFF;
+  text-align: center;
+  border-bottom-color: #FFFFFF;
+  border-left-style: none;
+  border-left-width: 1px;
+  border-left-color: #D3D3D3;
+  border-right-style: none;
+  border-right-width: 1px;
+  border-right-color: #D3D3D3;
+}
+
+#ghiujkdxqk .gt_bottom_border {
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+}
+
+#ghiujkdxqk .gt_col_headings {
+  border-top-style: solid;
+  border-top-width: 2px;
+  border-top-color: #D3D3D3;
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+  border-left-style: none;
+  border-left-width: 1px;
+  border-left-color: #D3D3D3;
+  border-right-style: none;
+  border-right-width: 1px;
+  border-right-color: #D3D3D3;
+}
+
+#ghiujkdxqk .gt_col_heading {
+  color: #333333;
+  background-color: #FFFFFF;
+  font-size: 100%;
+  font-weight: normal;
+  text-transform: inherit;
+  border-left-style: none;
+  border-left-width: 1px;
+  border-left-color: #D3D3D3;
+  border-right-style: none;
+  border-right-width: 1px;
+  border-right-color: #D3D3D3;
+  vertical-align: bottom;
+  padding-top: 5px;
+  padding-bottom: 6px;
+  padding-left: 5px;
+  padding-right: 5px;
+  overflow-x: hidden;
+}
+
+#ghiujkdxqk .gt_column_spanner_outer {
+  color: #333333;
+  background-color: #FFFFFF;
+  font-size: 100%;
+  font-weight: normal;
+  text-transform: inherit;
+  padding-top: 0;
+  padding-bottom: 0;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+#ghiujkdxqk .gt_column_spanner_outer:first-child {
+  padding-left: 0;
+}
+
+#ghiujkdxqk .gt_column_spanner_outer:last-child {
+  padding-right: 0;
+}
+
+#ghiujkdxqk .gt_column_spanner {
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+  vertical-align: bottom;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  overflow-x: hidden;
+  display: inline-block;
+  width: 100%;
+}
+
+#ghiujkdxqk .gt_spanner_row {
+  border-bottom-style: hidden;
+}
+
+#ghiujkdxqk .gt_group_heading {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 5px;
+  padding-right: 5px;
+  color: #333333;
+  background-color: #FFFFFF;
+  font-size: 100%;
+  font-weight: initial;
+  text-transform: inherit;
+  border-top-style: solid;
+  border-top-width: 2px;
+  border-top-color: #D3D3D3;
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+  border-left-style: none;
+  border-left-width: 1px;
+  border-left-color: #D3D3D3;
+  border-right-style: none;
+  border-right-width: 1px;
+  border-right-color: #D3D3D3;
+  vertical-align: middle;
+  text-align: left;
+}
+
+#ghiujkdxqk .gt_empty_group_heading {
+  padding: 0.5px;
+  color: #333333;
+  background-color: #FFFFFF;
+  font-size: 100%;
+  font-weight: initial;
+  border-top-style: solid;
+  border-top-width: 2px;
+  border-top-color: #D3D3D3;
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+  vertical-align: middle;
+}
+
+#ghiujkdxqk .gt_from_md > :first-child {
+  margin-top: 0;
+}
+
+#ghiujkdxqk .gt_from_md > :last-child {
+  margin-bottom: 0;
+}
+
+#ghiujkdxqk .gt_row {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 5px;
+  padding-right: 5px;
+  margin: 10px;
+  border-top-style: solid;
+  border-top-width: 1px;
+  border-top-color: #D3D3D3;
+  border-left-style: none;
+  border-left-width: 1px;
+  border-left-color: #D3D3D3;
+  border-right-style: none;
+  border-right-width: 1px;
+  border-right-color: #D3D3D3;
+  vertical-align: middle;
+  overflow-x: hidden;
+}
+
+#ghiujkdxqk .gt_stub {
+  color: #333333;
+  background-color: #FFFFFF;
+  font-size: 100%;
+  font-weight: initial;
+  text-transform: inherit;
+  border-right-style: solid;
+  border-right-width: 2px;
+  border-right-color: #D3D3D3;
+  padding-left: 5px;
+  padding-right: 5px;
+}
+
+#ghiujkdxqk .gt_stub_row_group {
+  color: #333333;
+  background-color: #FFFFFF;
+  font-size: 100%;
+  font-weight: initial;
+  text-transform: inherit;
+  border-right-style: solid;
+  border-right-width: 2px;
+  border-right-color: #D3D3D3;
+  padding-left: 5px;
+  padding-right: 5px;
+  vertical-align: top;
+}
+
+#ghiujkdxqk .gt_row_group_first td {
+  border-top-width: 2px;
+}
+
+#ghiujkdxqk .gt_row_group_first th {
+  border-top-width: 2px;
+}
+
+#ghiujkdxqk .gt_summary_row {
+  color: #333333;
+  background-color: #FFFFFF;
+  text-transform: inherit;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 5px;
+  padding-right: 5px;
+}
+
+#ghiujkdxqk .gt_first_summary_row {
+  border-top-style: solid;
+  border-top-color: #D3D3D3;
+}
+
+#ghiujkdxqk .gt_first_summary_row.thick {
+  border-top-width: 2px;
+}
+
+#ghiujkdxqk .gt_last_summary_row {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 5px;
+  padding-right: 5px;
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+}
+
+#ghiujkdxqk .gt_grand_summary_row {
+  color: #333333;
+  background-color: #FFFFFF;
+  text-transform: inherit;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 5px;
+  padding-right: 5px;
+}
+
+#ghiujkdxqk .gt_first_grand_summary_row {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 5px;
+  padding-right: 5px;
+  border-top-style: double;
+  border-top-width: 6px;
+  border-top-color: #D3D3D3;
+}
+
+#ghiujkdxqk .gt_last_grand_summary_row_top {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 5px;
+  padding-right: 5px;
+  border-bottom-style: double;
+  border-bottom-width: 6px;
+  border-bottom-color: #D3D3D3;
+}
+
+#ghiujkdxqk .gt_striped {
+  background-color: rgba(128, 128, 128, 0.05);
+}
+
+#ghiujkdxqk .gt_table_body {
+  border-top-style: solid;
+  border-top-width: 2px;
+  border-top-color: #D3D3D3;
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+}
+
+#ghiujkdxqk .gt_footnotes {
+  color: #333333;
+  background-color: #FFFFFF;
+  border-bottom-style: none;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+  border-left-style: none;
+  border-left-width: 2px;
+  border-left-color: #D3D3D3;
+  border-right-style: none;
+  border-right-width: 2px;
+  border-right-color: #D3D3D3;
+}
+
+#ghiujkdxqk .gt_footnote {
+  margin: 0px;
+  font-size: 90%;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 5px;
+  padding-right: 5px;
+}
+
+#ghiujkdxqk .gt_sourcenotes {
+  color: #333333;
+  background-color: #FFFFFF;
+  border-bottom-style: none;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+  border-left-style: none;
+  border-left-width: 2px;
+  border-left-color: #D3D3D3;
+  border-right-style: none;
+  border-right-width: 2px;
+  border-right-color: #D3D3D3;
+}
+
+#ghiujkdxqk .gt_sourcenote {
+  font-size: 90%;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 5px;
+  padding-right: 5px;
+}
+
+#ghiujkdxqk .gt_left {
+  text-align: left;
+}
+
+#ghiujkdxqk .gt_center {
+  text-align: center;
+}
+
+#ghiujkdxqk .gt_right {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#ghiujkdxqk .gt_font_normal {
+  font-weight: normal;
+}
+
+#ghiujkdxqk .gt_font_bold {
+  font-weight: bold;
+}
+
+#ghiujkdxqk .gt_font_italic {
+  font-style: italic;
+}
+
+#ghiujkdxqk .gt_super {
+  font-size: 65%;
+}
+
+#ghiujkdxqk .gt_footnote_marks {
+  font-size: 75%;
+  vertical-align: 0.4em;
+  position: initial;
+}
+
+#ghiujkdxqk .gt_asterisk {
+  font-size: 100%;
+  vertical-align: 0;
+}
+
+#ghiujkdxqk .gt_indent_1 {
+  text-indent: 5px;
+}
+
+#ghiujkdxqk .gt_indent_2 {
+  text-indent: 10px;
+}
+
+#ghiujkdxqk .gt_indent_3 {
+  text-indent: 15px;
+}
+
+#ghiujkdxqk .gt_indent_4 {
+  text-indent: 20px;
+}
+
+#ghiujkdxqk .gt_indent_5 {
+  text-indent: 25px;
+}
+
+#ghiujkdxqk .katex-display {
+  display: inline-flex !important;
+  margin-bottom: 0.75em !important;
+}
+
+#ghiujkdxqk div.Reactable > div.rt-table > div.rt-thead > div.rt-tr.rt-tr-group-header > div.rt-th-group:after {
+  height: 0px !important;
+}
+</style>
+
+<table class="gt_table caption-top table table-sm table-striped small" data-quarto-bootstrap="false">
+<thead>
+<tr class="gt_heading header">
+<td colspan="2" class="gt_heading gt_title gt_font_normal">Number of wards I have data from, by week</td>
+</tr>
+<tr class="gt_heading even">
+<td colspan="2" class="gt_heading gt_subtitle gt_font_normal gt_bottom_border">Between July 23 and October 25, 2026</td>
+</tr>
+<tr class="gt_col_headings header">
+<th id="date" class="gt_col_heading gt_columns_bottom_border gt_left" data-quarto-table-cell-role="th" scope="col">date</th>
+<th id="wards" class="gt_col_heading gt_columns_bottom_border gt_right" data-quarto-table-cell-role="th" scope="col">wards</th>
+</tr>
+</thead>
+<tbody class="gt_table_body">
+<tr class="odd">
+<td class="gt_row gt_left" headers="date">July 26</td>
+<td class="gt_row gt_right" headers="wards">921</td>
+</tr>
+<tr class="even">
+<td class="gt_row gt_left" headers="date">August 02</td>
+<td class="gt_row gt_right" headers="wards">831</td>
+</tr>
+<tr class="odd">
+<td class="gt_row gt_left" headers="date">August 09</td>
+<td class="gt_row gt_right" headers="wards">799</td>
+</tr>
+<tr class="even">
+<td class="gt_row gt_left" headers="date">August 16</td>
+<td class="gt_row gt_right" headers="wards">805</td>
+</tr>
+<tr class="odd">
+<td class="gt_row gt_left" headers="date">August 23</td>
+<td class="gt_row gt_right" headers="wards">799</td>
+</tr>
+<tr class="even">
+<td class="gt_row gt_left" headers="date">August 30</td>
+<td class="gt_row gt_right" headers="wards">824</td>
+</tr>
+<tr class="odd">
+<td class="gt_row gt_left" headers="date">September 06</td>
+<td class="gt_row gt_right" headers="wards">913</td>
+</tr>
+<tr class="even">
+<td class="gt_row gt_left" headers="date">September 13</td>
+<td class="gt_row gt_right" headers="wards">822</td>
+</tr>
+<tr class="odd">
+<td class="gt_row gt_left" headers="date">September 20</td>
+<td class="gt_row gt_right" headers="wards">758</td>
+</tr>
+<tr class="even">
+<td class="gt_row gt_left" headers="date">September 27</td>
+<td class="gt_row gt_right" headers="wards">794</td>
+</tr>
+<tr class="odd">
+<td class="gt_row gt_left" headers="date">October 11</td>
+<td class="gt_row gt_right" headers="wards">838</td>
+</tr>
+<tr class="even">
+<td class="gt_row gt_left" headers="date">October 18</td>
+<td class="gt_row gt_right" headers="wards">843</td>
+</tr>
+<tr class="odd">
+<td class="gt_row gt_left" headers="date">October 25</td>
+<td class="gt_row gt_right" headers="wards">818</td>
+</tr>
+</tbody>
+</table>
+
+</div>
+</div>
+</div>
+<section id="how-many-wards-sang-new-hymns-each-week" class="level2 page-columns page-full">
+<h2 class="anchored" data-anchor-id="how-many-wards-sang-new-hymns-each-week">How many wards sang new hymns each week?</h2>
+<p>The following plot show what percentage of wards sang from each of the new batches of hymns, per week, since June 2024 when the new hymns started getting rolled out. I’ve included data from all batches just so you can compare them to each other. You can toggle between the full view since June 2024 and a zoomed in view from just the final six months.</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset page-columns page-full">
+<ul class="nav nav-tabs"><li class="nav-item"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" aria-controls="tabset-1-1" aria-selected="true" href="">The last six months</a></li><li class="nav-item"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" aria-controls="tabset-1-2" aria-selected="false" href="">Since the new hymns came out</a></li></ul>
+<div class="tab-content page-columns page-full">
+<div id="tabset-1-1" class="tab-pane active page-columns page-full" aria-labelledby="tabset-1-1-tab">
+<div class="cell page-columns page-full">
+<div class="cell-output-display page-columns page-full">
+<div class="page-columns page-full">
+<figure class="figure page-columns page-full">
+<p class="page-columns page-full"><img src="https://hymnstats.joeystanley.com/posts/new_hymns_batch7/index_files/figure-html/unnamed-chunk-9-1.png" class="img-fluid figure-img column-screen" width="1344"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>So, as far as trends go with just the seventh batch, there’s admittedly not a lot. First, as you can see it took about five weeks for people to really start to use them. Since then, it has held relatively stable with about 3–5% of wards singing from that selection each week. This is remarkably consistent with the sixth, fifth, and fourth batches: all four of the most recent batches are hovering around that 5% mark each week while the first three continue to be the most popular batches.</p>
+<p>An interesting thing to note is the gray line, which represents the number of wards each week that <em>don’t</em> sing one of the new hymns. The occasional spikes correspond to holidays like Fourth of July when people sing from the 1985 hymnal since there are no new hymns that are directly relevant to them. However, disregarding the spikes, we see a pretty consistent trend of dots being around the 45% mark. So if each week about 45% of wards don’t sing a new hymn, then we can say that about 55% of wards—over half!—in a given week are singing a new hymn. The first time that boundary was crossed was in summer 2025 and it hovered around then for the rest of the year (except around holidays). Since 2026, it has pretty consistently been below 50%. Recently, on October 18th, we hit a new high water mark: 60.5% of wards that week sang at least one new hymn. Pretty cool.</p>
+</div>
+<div id="tabset-1-2" class="tab-pane page-columns page-full" aria-labelledby="tabset-1-2-tab">
+<div class="cell page-columns page-full">
+<div class="cell-output-display page-columns page-full">
+<div class="page-columns page-full">
+<figure class="figure page-columns page-full">
+<p class="page-columns page-full"><img src="https://hymnstats.joeystanley.com/posts/new_hymns_batch7/index_files/figure-html/unnamed-chunk-10-1.png" class="img-fluid figure-img column-screen" width="1344"></p>
+</figure>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<p>Here’s another version of the same plot but instead of the actual dates, it’s in terms of how many weeks since the batches came out. This version of the plot is useful to spot any parallel trends across the batches, especially in the first few weeks of their release.</p>
+<div class="cell page-columns page-full">
+<div class="cell-output-display page-columns page-full">
+<div class="page-columns page-full">
+<figure class="figure page-columns page-full">
+<p class="page-columns page-full"><img src="https://hymnstats.joeystanley.com/posts/new_hymns_batch7/index_files/figure-html/unnamed-chunk-12-1.png" class="img-fluid figure-img column-page" width="1344"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>In this case, you can see how quickly each batch is adopted. Above, I pointed out that it took about 5 weeks for the seventh batch to really start getting used. The sixth batch was even slower than that, not really taking off until the 7th week. I think this is a decent estimate of the typical number of weeks ward music coordinators plan ahead. Of course there is wild variation with some planning months in advance and others just a few days. But on average, it seems like when new batches come out, people start to incorporate them in their next available slots. This is in contrast to the first three batches—especially the first one—where people changed plans in order to sing the new hymns. People seem less willing to do that nowadays.</p>
+<p>Since the seventh batch began being used, its popularity has been roughly stead and has been similar to that of the previous three batches a couple months after their respective release dates. Interestingly, I see a bit of a peak around 10 weeks in and then a slight decrease after that. Perhaps that’s how long it takes to sing through all the new hymns a music coordinator cares to try out.</p>
+</section>
+<section id="what-hymns-are-most-popular" class="level2">
+<h2 class="anchored" data-anchor-id="what-hymns-are-most-popular">What hymns are most popular?</h2>
+<p>The following table shows the hymns from the seventh batch in order of how popular they have been.</p>
+<div class="cell">
+<div class="cell-output-display">
+<div id="zfvipwwjbk" style="padding-left:0px;padding-right:0px;padding-top:10px;padding-bottom:10px;overflow-x:auto;overflow-y:auto;width:auto;height:auto;">
+<style>#zfvipwwjbk table {
+  font-family: system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#zfvipwwjbk thead, #zfvipwwjbk tbody, #zfvipwwjbk tfoot, #zfvipwwjbk tr, #zfvipwwjbk td, #zfvipwwjbk th {
+  border-style: none;
+}
+
+#zfvipwwjbk p {
+  margin: 0;
+  padding: 0;
+}
+
+#zfvipwwjbk .gt_table {
+  display: table;
+  border-collapse: collapse;
+  line-height: normal;
+  margin-left: auto;
+  margin-right: auto;
+  color: #333333;
+  font-size: 16px;
+  font-weight: normal;
+  font-style: normal;
+  background-color: #FFFFFF;
+  width: auto;
+  border-top-style: solid;
+  border-top-width: 2px;
+  border-top-color: #A8A8A8;
+  border-right-style: none;
+  border-right-width: 2px;
+  border-right-color: #D3D3D3;
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #A8A8A8;
+  border-left-style: none;
+  border-left-width: 2px;
+  border-left-color: #D3D3D3;
+}
+
+#zfvipwwjbk .gt_caption {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+#zfvipwwjbk .gt_title {
+  color: #333333;
+  font-size: 125%;
+  font-weight: initial;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 5px;
+  padding-right: 5px;
+  border-bottom-color: #FFFFFF;
+  border-bottom-width: 0;
+}
+
+#zfvipwwjbk .gt_subtitle {
+  color: #333333;
+  font-size: 85%;
+  font-weight: initial;
+  padding-top: 3px;
+  padding-bottom: 5px;
+  padding-left: 5px;
+  padding-right: 5px;
+  border-top-color: #FFFFFF;
+  border-top-width: 0;
+}
+
+#zfvipwwjbk .gt_heading {
+  background-color: #FFFFFF;
+  text-align: center;
+  border-bottom-color: #FFFFFF;
+  border-left-style: none;
+  border-left-width: 1px;
+  border-left-color: #D3D3D3;
+  border-right-style: none;
+  border-right-width: 1px;
+  border-right-color: #D3D3D3;
+}
+
+#zfvipwwjbk .gt_bottom_border {
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+}
+
+#zfvipwwjbk .gt_col_headings {
+  border-top-style: solid;
+  border-top-width: 2px;
+  border-top-color: #D3D3D3;
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+  border-left-style: none;
+  border-left-width: 1px;
+  border-left-color: #D3D3D3;
+  border-right-style: none;
+  border-right-width: 1px;
+  border-right-color: #D3D3D3;
+}
+
+#zfvipwwjbk .gt_col_heading {
+  color: #333333;
+  background-color: #FFFFFF;
+  font-size: 100%;
+  font-weight: normal;
+  text-transform: inherit;
+  border-left-style: none;
+  border-left-width: 1px;
+  border-left-color: #D3D3D3;
+  border-right-style: none;
+  border-right-width: 1px;
+  border-right-color: #D3D3D3;
+  vertical-align: bottom;
+  padding-top: 5px;
+  padding-bottom: 6px;
+  padding-left: 5px;
+  padding-right: 5px;
+  overflow-x: hidden;
+}
+
+#zfvipwwjbk .gt_column_spanner_outer {
+  color: #333333;
+  background-color: #FFFFFF;
+  font-size: 100%;
+  font-weight: normal;
+  text-transform: inherit;
+  padding-top: 0;
+  padding-bottom: 0;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+#zfvipwwjbk .gt_column_spanner_outer:first-child {
+  padding-left: 0;
+}
+
+#zfvipwwjbk .gt_column_spanner_outer:last-child {
+  padding-right: 0;
+}
+
+#zfvipwwjbk .gt_column_spanner {
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+  vertical-align: bottom;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  overflow-x: hidden;
+  display: inline-block;
+  width: 100%;
+}
+
+#zfvipwwjbk .gt_spanner_row {
+  border-bottom-style: hidden;
+}
+
+#zfvipwwjbk .gt_group_heading {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 5px;
+  padding-right: 5px;
+  color: #333333;
+  background-color: #FFFFFF;
+  font-size: 100%;
+  font-weight: initial;
+  text-transform: inherit;
+  border-top-style: solid;
+  border-top-width: 2px;
+  border-top-color: #D3D3D3;
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+  border-left-style: none;
+  border-left-width: 1px;
+  border-left-color: #D3D3D3;
+  border-right-style: none;
+  border-right-width: 1px;
+  border-right-color: #D3D3D3;
+  vertical-align: middle;
+  text-align: left;
+}
+
+#zfvipwwjbk .gt_empty_group_heading {
+  padding: 0.5px;
+  color: #333333;
+  background-color: #FFFFFF;
+  font-size: 100%;
+  font-weight: initial;
+  border-top-style: solid;
+  border-top-width: 2px;
+  border-top-color: #D3D3D3;
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+  vertical-align: middle;
+}
+
+#zfvipwwjbk .gt_from_md > :first-child {
+  margin-top: 0;
+}
+
+#zfvipwwjbk .gt_from_md > :last-child {
+  margin-bottom: 0;
+}
+
+#zfvipwwjbk .gt_row {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 5px;
+  padding-right: 5px;
+  margin: 10px;
+  border-top-style: solid;
+  border-top-width: 1px;
+  border-top-color: #D3D3D3;
+  border-left-style: none;
+  border-left-width: 1px;
+  border-left-color: #D3D3D3;
+  border-right-style: none;
+  border-right-width: 1px;
+  border-right-color: #D3D3D3;
+  vertical-align: middle;
+  overflow-x: hidden;
+}
+
+#zfvipwwjbk .gt_stub {
+  color: #333333;
+  background-color: #FFFFFF;
+  font-size: 100%;
+  font-weight: initial;
+  text-transform: inherit;
+  border-right-style: solid;
+  border-right-width: 2px;
+  border-right-color: #D3D3D3;
+  padding-left: 5px;
+  padding-right: 5px;
+}
+
+#zfvipwwjbk .gt_stub_row_group {
+  color: #333333;
+  background-color: #FFFFFF;
+  font-size: 100%;
+  font-weight: initial;
+  text-transform: inherit;
+  border-right-style: solid;
+  border-right-width: 2px;
+  border-right-color: #D3D3D3;
+  padding-left: 5px;
+  padding-right: 5px;
+  vertical-align: top;
+}
+
+#zfvipwwjbk .gt_row_group_first td {
+  border-top-width: 2px;
+}
+
+#zfvipwwjbk .gt_row_group_first th {
+  border-top-width: 2px;
+}
+
+#zfvipwwjbk .gt_summary_row {
+  color: #333333;
+  background-color: #FFFFFF;
+  text-transform: inherit;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 5px;
+  padding-right: 5px;
+}
+
+#zfvipwwjbk .gt_first_summary_row {
+  border-top-style: solid;
+  border-top-color: #D3D3D3;
+}
+
+#zfvipwwjbk .gt_first_summary_row.thick {
+  border-top-width: 2px;
+}
+
+#zfvipwwjbk .gt_last_summary_row {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 5px;
+  padding-right: 5px;
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+}
+
+#zfvipwwjbk .gt_grand_summary_row {
+  color: #333333;
+  background-color: #FFFFFF;
+  text-transform: inherit;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 5px;
+  padding-right: 5px;
+}
+
+#zfvipwwjbk .gt_first_grand_summary_row {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 5px;
+  padding-right: 5px;
+  border-top-style: double;
+  border-top-width: 6px;
+  border-top-color: #D3D3D3;
+}
+
+#zfvipwwjbk .gt_last_grand_summary_row_top {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 5px;
+  padding-right: 5px;
+  border-bottom-style: double;
+  border-bottom-width: 6px;
+  border-bottom-color: #D3D3D3;
+}
+
+#zfvipwwjbk .gt_striped {
+  background-color: rgba(128, 128, 128, 0.05);
+}
+
+#zfvipwwjbk .gt_table_body {
+  border-top-style: solid;
+  border-top-width: 2px;
+  border-top-color: #D3D3D3;
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+}
+
+#zfvipwwjbk .gt_footnotes {
+  color: #333333;
+  background-color: #FFFFFF;
+  border-bottom-style: none;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+  border-left-style: none;
+  border-left-width: 2px;
+  border-left-color: #D3D3D3;
+  border-right-style: none;
+  border-right-width: 2px;
+  border-right-color: #D3D3D3;
+}
+
+#zfvipwwjbk .gt_footnote {
+  margin: 0px;
+  font-size: 90%;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 5px;
+  padding-right: 5px;
+}
+
+#zfvipwwjbk .gt_sourcenotes {
+  color: #333333;
+  background-color: #FFFFFF;
+  border-bottom-style: none;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+  border-left-style: none;
+  border-left-width: 2px;
+  border-left-color: #D3D3D3;
+  border-right-style: none;
+  border-right-width: 2px;
+  border-right-color: #D3D3D3;
+}
+
+#zfvipwwjbk .gt_sourcenote {
+  font-size: 90%;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 5px;
+  padding-right: 5px;
+}
+
+#zfvipwwjbk .gt_left {
+  text-align: left;
+}
+
+#zfvipwwjbk .gt_center {
+  text-align: center;
+}
+
+#zfvipwwjbk .gt_right {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#zfvipwwjbk .gt_font_normal {
+  font-weight: normal;
+}
+
+#zfvipwwjbk .gt_font_bold {
+  font-weight: bold;
+}
+
+#zfvipwwjbk .gt_font_italic {
+  font-style: italic;
+}
+
+#zfvipwwjbk .gt_super {
+  font-size: 65%;
+}
+
+#zfvipwwjbk .gt_footnote_marks {
+  font-size: 75%;
+  vertical-align: 0.4em;
+  position: initial;
+}
+
+#zfvipwwjbk .gt_asterisk {
+  font-size: 100%;
+  vertical-align: 0;
+}
+
+#zfvipwwjbk .gt_indent_1 {
+  text-indent: 5px;
+}
+
+#zfvipwwjbk .gt_indent_2 {
+  text-indent: 10px;
+}
+
+#zfvipwwjbk .gt_indent_3 {
+  text-indent: 15px;
+}
+
+#zfvipwwjbk .gt_indent_4 {
+  text-indent: 20px;
+}
+
+#zfvipwwjbk .gt_indent_5 {
+  text-indent: 25px;
+}
+
+#zfvipwwjbk .katex-display {
+  display: inline-flex !important;
+  margin-bottom: 0.75em !important;
+}
+
+#zfvipwwjbk div.Reactable > div.rt-table > div.rt-thead > div.rt-tr.rt-tr-group-header > div.rt-th-group:after {
+  height: 0px !important;
+}
+</style>
+
+<table class="gt_table caption-top table table-sm table-striped small" data-quarto-bootstrap="false">
+<thead>
+<tr class="gt_heading header">
+<td colspan="2" class="gt_heading gt_title gt_font_normal">Approximate percentage of wards new hymns have been sung in</td>
+</tr>
+<tr class="gt_heading even">
+<td colspan="2" class="gt_heading gt_subtitle gt_font_normal gt_bottom_border">Since July 23, 2026</td>
+</tr>
+<tr class="gt_col_headings header">
+<th id="Hymn" class="gt_col_heading gt_columns_bottom_border gt_left" data-quarto-table-cell-role="th" scope="col">Hymn</th>
+<th id="percent-of-wards" class="gt_col_heading gt_columns_bottom_border gt_right" data-quarto-table-cell-role="th" scope="col">percent of wards</th>
+</tr>
+</thead>
+<tbody class="gt_table_body">
+<tr class="odd">
+<td class="gt_row gt_left" headers="Hymn">The Miracle (1070)</td>
+<td class="gt_row gt_right" headers="percent of wards">7.2%</td>
+</tr>
+<tr class="even">
+<td class="gt_row gt_left" headers="Hymn">When I Survey the Wondrous Cross (1072)</td>
+<td class="gt_row gt_right" headers="percent of wards">5.1%</td>
+</tr>
+<tr class="odd">
+<td class="gt_row gt_left" headers="Hymn">To God Be the Glory (1068)</td>
+<td class="gt_row gt_right" headers="percent of wards">4.7%</td>
+</tr>
+<tr class="even">
+<td class="gt_row gt_left" headers="Hymn">Isaiah Said (1065)</td>
+<td class="gt_row gt_right" headers="percent of wards">4.1%</td>
+</tr>
+<tr class="odd">
+<td class="gt_row gt_left" headers="Hymn">Peace, Peace, Be Still (1063)</td>
+<td class="gt_row gt_right" headers="percent of wards">3.9%</td>
+</tr>
+<tr class="even">
+<td class="gt_row gt_left" headers="Hymn">Speak to Us, Lord (1069)</td>
+<td class="gt_row gt_right" headers="percent of wards">3.5%</td>
+</tr>
+<tr class="odd">
+<td class="gt_row gt_left" headers="Hymn">Great Is Thy Faithfulness (1064)</td>
+<td class="gt_row gt_right" headers="percent of wards">2.9%</td>
+</tr>
+<tr class="even">
+<td class="gt_row gt_left" headers="Hymn">What God Calls Us To (1071)</td>
+<td class="gt_row gt_right" headers="percent of wards">2.7%</td>
+</tr>
+<tr class="odd">
+<td class="gt_row gt_left" headers="Hymn">Fight the Good Fight (1066)</td>
+<td class="gt_row gt_right" headers="percent of wards">1.9%</td>
+</tr>
+<tr class="even">
+<td class="gt_row gt_left" headers="Hymn">It's Joyful to Live the Gospel (1067)</td>
+<td class="gt_row gt_right" headers="percent of wards">1.7%</td>
+</tr>
+</tbody>
+</table>
+
+</div>
+</div>
+</div>
+<p>The most popular one from this batch has been <hymn>The Miracle (#1070)</hymn>. This might be the first time that a non-SATB hymn is the most popular one in a batch. About 7% of wards have sung that hymn so far. Next is <hymn>When I Survey the Wondrous Cross (#1072)</hymn>, which is a traditional Christian hymn, so I’m glad to see that it is being used. The rest are less popular, with the least popular one being <hymn>It’s Joyful to Live the Gospel (#1067)</hymn>.</p>
+</section>
+<section id="what-hymns-are-most-popular-each-week" class="level2 page-columns page-full">
+<h2 class="anchored" data-anchor-id="what-hymns-are-most-popular-each-week">What hymns are most popular each week?</h2>
+<p>This plot shows how popular each hymn is on a week by week basis. Keep in mind that these percentages refer to the percent of wards that sing <em>from the seventh batch</em> within each week.</p>
+<div class="cell page-columns page-full">
+<div class="cell-output-display page-columns page-full">
+<div class="page-columns page-full">
+<figure class="figure page-columns page-full">
+<p class="page-columns page-full"><img src="https://hymnstats.joeystanley.com/posts/new_hymns_batch7/index_files/figure-html/unnamed-chunk-14-1.png" class="img-fluid figure-img column-page" width="1248"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>As has been the case for the past few batches, I’m running into data sparsity issues, so the reliability of these numbers is a little low.</p>
+<p>Unlike other hymns and other batches, there aren’t a lot of striking patterns. Previously, I’ve shown cases where some peak around certain holidays, or some were introduced during the first few weeks and then waned off, or the opposite pattern. But, looking through these lines, I don’t really see any obvious trends that aren’t dismissed by data sparsity. Perhaps the clearest trend is with <hymn>Isaiah Said (#1065)</hymn>, which appears to have taken the longest to really get started.</p>
+</section>
+<section id="when-during-meetings-are-these-hymns-sung" class="level2">
+<h2 class="anchored" data-anchor-id="when-during-meetings-are-these-hymns-sung">When during meetings are these hymns sung?</h2>
+<p>Finaly, this table shows when during sacrament meetings these hymns have been sung.</p>
+<div class="cell">
+<div class="cell-output-display">
+<div id="rlakvweflf" style="padding-left:0px;padding-right:0px;padding-top:10px;padding-bottom:10px;overflow-x:auto;overflow-y:auto;width:auto;height:auto;">
+<style>#rlakvweflf table {
+  font-family: system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#rlakvweflf thead, #rlakvweflf tbody, #rlakvweflf tfoot, #rlakvweflf tr, #rlakvweflf td, #rlakvweflf th {
+  border-style: none;
+}
+
+#rlakvweflf p {
+  margin: 0;
+  padding: 0;
+}
+
+#rlakvweflf .gt_table {
+  display: table;
+  border-collapse: collapse;
+  line-height: normal;
+  margin-left: auto;
+  margin-right: auto;
+  color: #333333;
+  font-size: 16px;
+  font-weight: normal;
+  font-style: normal;
+  background-color: #FFFFFF;
+  width: auto;
+  border-top-style: solid;
+  border-top-width: 2px;
+  border-top-color: #A8A8A8;
+  border-right-style: none;
+  border-right-width: 2px;
+  border-right-color: #D3D3D3;
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #A8A8A8;
+  border-left-style: none;
+  border-left-width: 2px;
+  border-left-color: #D3D3D3;
+}
+
+#rlakvweflf .gt_caption {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+#rlakvweflf .gt_title {
+  color: #333333;
+  font-size: 125%;
+  font-weight: initial;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 5px;
+  padding-right: 5px;
+  border-bottom-color: #FFFFFF;
+  border-bottom-width: 0;
+}
+
+#rlakvweflf .gt_subtitle {
+  color: #333333;
+  font-size: 85%;
+  font-weight: initial;
+  padding-top: 3px;
+  padding-bottom: 5px;
+  padding-left: 5px;
+  padding-right: 5px;
+  border-top-color: #FFFFFF;
+  border-top-width: 0;
+}
+
+#rlakvweflf .gt_heading {
+  background-color: #FFFFFF;
+  text-align: center;
+  border-bottom-color: #FFFFFF;
+  border-left-style: none;
+  border-left-width: 1px;
+  border-left-color: #D3D3D3;
+  border-right-style: none;
+  border-right-width: 1px;
+  border-right-color: #D3D3D3;
+}
+
+#rlakvweflf .gt_bottom_border {
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+}
+
+#rlakvweflf .gt_col_headings {
+  border-top-style: solid;
+  border-top-width: 2px;
+  border-top-color: #D3D3D3;
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+  border-left-style: none;
+  border-left-width: 1px;
+  border-left-color: #D3D3D3;
+  border-right-style: none;
+  border-right-width: 1px;
+  border-right-color: #D3D3D3;
+}
+
+#rlakvweflf .gt_col_heading {
+  color: #333333;
+  background-color: #FFFFFF;
+  font-size: 100%;
+  font-weight: normal;
+  text-transform: inherit;
+  border-left-style: none;
+  border-left-width: 1px;
+  border-left-color: #D3D3D3;
+  border-right-style: none;
+  border-right-width: 1px;
+  border-right-color: #D3D3D3;
+  vertical-align: bottom;
+  padding-top: 5px;
+  padding-bottom: 6px;
+  padding-left: 5px;
+  padding-right: 5px;
+  overflow-x: hidden;
+}
+
+#rlakvweflf .gt_column_spanner_outer {
+  color: #333333;
+  background-color: #FFFFFF;
+  font-size: 100%;
+  font-weight: normal;
+  text-transform: inherit;
+  padding-top: 0;
+  padding-bottom: 0;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+#rlakvweflf .gt_column_spanner_outer:first-child {
+  padding-left: 0;
+}
+
+#rlakvweflf .gt_column_spanner_outer:last-child {
+  padding-right: 0;
+}
+
+#rlakvweflf .gt_column_spanner {
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+  vertical-align: bottom;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  overflow-x: hidden;
+  display: inline-block;
+  width: 100%;
+}
+
+#rlakvweflf .gt_spanner_row {
+  border-bottom-style: hidden;
+}
+
+#rlakvweflf .gt_group_heading {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 5px;
+  padding-right: 5px;
+  color: #333333;
+  background-color: #FFFFFF;
+  font-size: 100%;
+  font-weight: initial;
+  text-transform: inherit;
+  border-top-style: solid;
+  border-top-width: 2px;
+  border-top-color: #D3D3D3;
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+  border-left-style: none;
+  border-left-width: 1px;
+  border-left-color: #D3D3D3;
+  border-right-style: none;
+  border-right-width: 1px;
+  border-right-color: #D3D3D3;
+  vertical-align: middle;
+  text-align: left;
+}
+
+#rlakvweflf .gt_empty_group_heading {
+  padding: 0.5px;
+  color: #333333;
+  background-color: #FFFFFF;
+  font-size: 100%;
+  font-weight: initial;
+  border-top-style: solid;
+  border-top-width: 2px;
+  border-top-color: #D3D3D3;
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+  vertical-align: middle;
+}
+
+#rlakvweflf .gt_from_md > :first-child {
+  margin-top: 0;
+}
+
+#rlakvweflf .gt_from_md > :last-child {
+  margin-bottom: 0;
+}
+
+#rlakvweflf .gt_row {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 5px;
+  padding-right: 5px;
+  margin: 10px;
+  border-top-style: solid;
+  border-top-width: 1px;
+  border-top-color: #D3D3D3;
+  border-left-style: none;
+  border-left-width: 1px;
+  border-left-color: #D3D3D3;
+  border-right-style: none;
+  border-right-width: 1px;
+  border-right-color: #D3D3D3;
+  vertical-align: middle;
+  overflow-x: hidden;
+}
+
+#rlakvweflf .gt_stub {
+  color: #333333;
+  background-color: #FFFFFF;
+  font-size: 100%;
+  font-weight: initial;
+  text-transform: inherit;
+  border-right-style: solid;
+  border-right-width: 2px;
+  border-right-color: #D3D3D3;
+  padding-left: 5px;
+  padding-right: 5px;
+}
+
+#rlakvweflf .gt_stub_row_group {
+  color: #333333;
+  background-color: #FFFFFF;
+  font-size: 100%;
+  font-weight: initial;
+  text-transform: inherit;
+  border-right-style: solid;
+  border-right-width: 2px;
+  border-right-color: #D3D3D3;
+  padding-left: 5px;
+  padding-right: 5px;
+  vertical-align: top;
+}
+
+#rlakvweflf .gt_row_group_first td {
+  border-top-width: 2px;
+}
+
+#rlakvweflf .gt_row_group_first th {
+  border-top-width: 2px;
+}
+
+#rlakvweflf .gt_summary_row {
+  color: #333333;
+  background-color: #FFFFFF;
+  text-transform: inherit;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 5px;
+  padding-right: 5px;
+}
+
+#rlakvweflf .gt_first_summary_row {
+  border-top-style: solid;
+  border-top-color: #D3D3D3;
+}
+
+#rlakvweflf .gt_first_summary_row.thick {
+  border-top-width: 2px;
+}
+
+#rlakvweflf .gt_last_summary_row {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 5px;
+  padding-right: 5px;
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+}
+
+#rlakvweflf .gt_grand_summary_row {
+  color: #333333;
+  background-color: #FFFFFF;
+  text-transform: inherit;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 5px;
+  padding-right: 5px;
+}
+
+#rlakvweflf .gt_first_grand_summary_row {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 5px;
+  padding-right: 5px;
+  border-top-style: double;
+  border-top-width: 6px;
+  border-top-color: #D3D3D3;
+}
+
+#rlakvweflf .gt_last_grand_summary_row_top {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 5px;
+  padding-right: 5px;
+  border-bottom-style: double;
+  border-bottom-width: 6px;
+  border-bottom-color: #D3D3D3;
+}
+
+#rlakvweflf .gt_striped {
+  background-color: rgba(128, 128, 128, 0.05);
+}
+
+#rlakvweflf .gt_table_body {
+  border-top-style: solid;
+  border-top-width: 2px;
+  border-top-color: #D3D3D3;
+  border-bottom-style: solid;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+}
+
+#rlakvweflf .gt_footnotes {
+  color: #333333;
+  background-color: #FFFFFF;
+  border-bottom-style: none;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+  border-left-style: none;
+  border-left-width: 2px;
+  border-left-color: #D3D3D3;
+  border-right-style: none;
+  border-right-width: 2px;
+  border-right-color: #D3D3D3;
+}
+
+#rlakvweflf .gt_footnote {
+  margin: 0px;
+  font-size: 90%;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 5px;
+  padding-right: 5px;
+}
+
+#rlakvweflf .gt_sourcenotes {
+  color: #333333;
+  background-color: #FFFFFF;
+  border-bottom-style: none;
+  border-bottom-width: 2px;
+  border-bottom-color: #D3D3D3;
+  border-left-style: none;
+  border-left-width: 2px;
+  border-left-color: #D3D3D3;
+  border-right-style: none;
+  border-right-width: 2px;
+  border-right-color: #D3D3D3;
+}
+
+#rlakvweflf .gt_sourcenote {
+  font-size: 90%;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 5px;
+  padding-right: 5px;
+}
+
+#rlakvweflf .gt_left {
+  text-align: left;
+}
+
+#rlakvweflf .gt_center {
+  text-align: center;
+}
+
+#rlakvweflf .gt_right {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#rlakvweflf .gt_font_normal {
+  font-weight: normal;
+}
+
+#rlakvweflf .gt_font_bold {
+  font-weight: bold;
+}
+
+#rlakvweflf .gt_font_italic {
+  font-style: italic;
+}
+
+#rlakvweflf .gt_super {
+  font-size: 65%;
+}
+
+#rlakvweflf .gt_footnote_marks {
+  font-size: 75%;
+  vertical-align: 0.4em;
+  position: initial;
+}
+
+#rlakvweflf .gt_asterisk {
+  font-size: 100%;
+  vertical-align: 0;
+}
+
+#rlakvweflf .gt_indent_1 {
+  text-indent: 5px;
+}
+
+#rlakvweflf .gt_indent_2 {
+  text-indent: 10px;
+}
+
+#rlakvweflf .gt_indent_3 {
+  text-indent: 15px;
+}
+
+#rlakvweflf .gt_indent_4 {
+  text-indent: 20px;
+}
+
+#rlakvweflf .gt_indent_5 {
+  text-indent: 25px;
+}
+
+#rlakvweflf .katex-display {
+  display: inline-flex !important;
+  margin-bottom: 0.75em !important;
+}
+
+#rlakvweflf div.Reactable > div.rt-table > div.rt-thead > div.rt-tr.rt-tr-group-header > div.rt-th-group:after {
+  height: 0px !important;
+}
+</style>
+
+<table class="gt_table caption-top table table-sm table-striped small" data-quarto-bootstrap="false">
+<thead>
+<tr class="gt_heading header">
+<td colspan="5" class="gt_heading gt_title gt_font_normal">When were new hymns sung in sacrament meeting?</td>
+</tr>
+<tr class="gt_heading even">
+<td colspan="5" class="gt_heading gt_subtitle gt_font_normal gt_bottom_border">Since July 23, 2026</td>
+</tr>
+<tr class="gt_col_headings header">
+<th id="New-Hymn" class="gt_col_heading gt_columns_bottom_border gt_left" data-quarto-table-cell-role="th" scope="col">New Hymn</th>
+<th id="Opening" class="gt_col_heading gt_columns_bottom_border gt_left" data-quarto-table-cell-role="th" scope="col">Opening</th>
+<th id="Sacrament" class="gt_col_heading gt_columns_bottom_border gt_left" data-quarto-table-cell-role="th" scope="col">Sacrament</th>
+<th id="Intermediate" class="gt_col_heading gt_columns_bottom_border gt_left" data-quarto-table-cell-role="th" scope="col">Intermediate</th>
+<th id="Closing" class="gt_col_heading gt_columns_bottom_border gt_left" data-quarto-table-cell-role="th" scope="col">Closing</th>
+</tr>
+</thead>
+<tbody class="gt_table_body">
+<tr class="odd">
+<td class="gt_row gt_left" headers="New Hymn">Peace, Peace, Be Still (1063)</td>
+<td class="gt_row gt_left" headers="Opening"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:29%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">29%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Sacrament"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:0%;height:20px;display:flex;align-items:center;justify-content:center;color:#000000;font-weight:bold;font-size:14px;position:relative;">
+<span style="color:#000000;position:absolute;left:0%;margin-left:0px;font-weight:bold;font-size:14px;">0%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Intermediate"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:29%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">29%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Closing"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:41%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">41%</span>
+</div>
+</div></td>
+</tr>
+<tr class="even">
+<td class="gt_row gt_left" headers="New Hymn">Great Is Thy Faithfulness (1064)</td>
+<td class="gt_row gt_left" headers="Opening"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:38%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">38%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Sacrament"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:0%;height:20px;display:flex;align-items:center;justify-content:center;color:#000000;font-weight:bold;font-size:14px;position:relative;">
+<span style="color:#000000;position:absolute;left:0%;margin-left:0px;font-weight:bold;font-size:14px;">0%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Intermediate"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:12%;height:20px;display:flex;align-items:center;justify-content:center;color:#000000;font-weight:bold;font-size:14px;position:relative;">
+<span style="color:#000000;position:absolute;left:0%;margin-left:12px;font-weight:bold;font-size:14px;">12%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Closing"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:50%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">50%</span>
+</div>
+</div></td>
+</tr>
+<tr class="odd">
+<td class="gt_row gt_left" headers="New Hymn">Isaiah Said (1065)</td>
+<td class="gt_row gt_left" headers="Opening"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:24%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">24%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Sacrament"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:6%;height:20px;display:flex;align-items:center;justify-content:center;color:#000000;font-weight:bold;font-size:14px;position:relative;">
+<span style="color:#000000;position:absolute;left:0%;margin-left:6px;font-weight:bold;font-size:14px;">6%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Intermediate"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:36%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">36%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Closing"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:33%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">33%</span>
+</div>
+</div></td>
+</tr>
+<tr class="even">
+<td class="gt_row gt_left" headers="New Hymn">Fight the Good Fight (1066)</td>
+<td class="gt_row gt_left" headers="Opening"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:33%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">33%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Sacrament"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:0%;height:20px;display:flex;align-items:center;justify-content:center;color:#000000;font-weight:bold;font-size:14px;position:relative;">
+<span style="color:#000000;position:absolute;left:0%;margin-left:0px;font-weight:bold;font-size:14px;">0%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Intermediate"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:33%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">33%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Closing"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:33%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">33%</span>
+</div>
+</div></td>
+</tr>
+<tr class="odd">
+<td class="gt_row gt_left" headers="New Hymn">It's Joyful to Live the Gospel (1067)</td>
+<td class="gt_row gt_left" headers="Opening"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:43%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">43%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Sacrament"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:0%;height:20px;display:flex;align-items:center;justify-content:center;color:#000000;font-weight:bold;font-size:14px;position:relative;">
+<span style="color:#000000;position:absolute;left:0%;margin-left:0px;font-weight:bold;font-size:14px;">0%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Intermediate"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:21%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">21%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Closing"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:36%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">36%</span>
+</div>
+</div></td>
+</tr>
+<tr class="even">
+<td class="gt_row gt_left" headers="New Hymn">To God Be the Glory (1068)</td>
+<td class="gt_row gt_left" headers="Opening"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:53%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">53%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Sacrament"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:0%;height:20px;display:flex;align-items:center;justify-content:center;color:#000000;font-weight:bold;font-size:14px;position:relative;">
+<span style="color:#000000;position:absolute;left:0%;margin-left:0px;font-weight:bold;font-size:14px;">0%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Intermediate"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:18%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">18%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Closing"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:29%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">29%</span>
+</div>
+</div></td>
+</tr>
+<tr class="odd">
+<td class="gt_row gt_left" headers="New Hymn">Speak to Us, Lord (1069)</td>
+<td class="gt_row gt_left" headers="Opening"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:29%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">29%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Sacrament"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:0%;height:20px;display:flex;align-items:center;justify-content:center;color:#000000;font-weight:bold;font-size:14px;position:relative;">
+<span style="color:#000000;position:absolute;left:0%;margin-left:0px;font-weight:bold;font-size:14px;">0%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Intermediate"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:35%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">35%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Closing"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:35%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">35%</span>
+</div>
+</div></td>
+</tr>
+<tr class="even">
+<td class="gt_row gt_left" headers="New Hymn">The Miracle (1070)</td>
+<td class="gt_row gt_left" headers="Opening"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:24%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">24%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Sacrament"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:3%;height:20px;display:flex;align-items:center;justify-content:center;color:#000000;font-weight:bold;font-size:14px;position:relative;">
+<span style="color:#000000;position:absolute;left:0%;margin-left:3px;font-weight:bold;font-size:14px;">3%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Intermediate"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:36%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">36%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Closing"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:36%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">36%</span>
+</div>
+</div></td>
+</tr>
+<tr class="odd">
+<td class="gt_row gt_left" headers="New Hymn">What God Calls Us To (1071)</td>
+<td class="gt_row gt_left" headers="Opening"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:16%;height:20px;display:flex;align-items:center;justify-content:center;color:#000000;font-weight:bold;font-size:14px;position:relative;">
+<span style="color:#000000;position:absolute;left:0%;margin-left:16px;font-weight:bold;font-size:14px;">16%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Sacrament"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:4%;height:20px;display:flex;align-items:center;justify-content:center;color:#000000;font-weight:bold;font-size:14px;position:relative;">
+<span style="color:#000000;position:absolute;left:0%;margin-left:4px;font-weight:bold;font-size:14px;">4%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Intermediate"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:40%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">40%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Closing"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:40%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">40%</span>
+</div>
+</div></td>
+</tr>
+<tr class="even">
+<td class="gt_row gt_left" headers="New Hymn">When I Survey the Wondrous Cross (1072)</td>
+<td class="gt_row gt_left" headers="Opening"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:10%;height:20px;display:flex;align-items:center;justify-content:center;color:#000000;font-weight:bold;font-size:14px;position:relative;">
+<span style="color:#000000;position:absolute;left:0%;margin-left:10px;font-weight:bold;font-size:14px;">10%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Sacrament"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:66%;height:20px;display:flex;align-items:center;justify-content:flex-start;position:relative;">
+<span style="color:#FFFFFF;position:absolute;left:0px;margin-left:5px;font-weight:bold;font-size:14px;">66%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Intermediate"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:10%;height:20px;display:flex;align-items:center;justify-content:center;color:#000000;font-weight:bold;font-size:14px;position:relative;">
+<span style="color:#000000;position:absolute;left:0%;margin-left:10px;font-weight:bold;font-size:14px;">10%</span>
+</div>
+</div></td>
+<td class="gt_row gt_left" headers="Closing"><div style="flex-grow:1;margin-left:8px;background:#e1e1e1;">
+<div style="background:#4F2B47;width:15%;height:20px;display:flex;align-items:center;justify-content:center;color:#000000;font-weight:bold;font-size:14px;position:relative;">
+<span style="color:#000000;position:absolute;left:0%;margin-left:15px;font-weight:bold;font-size:14px;">15%</span>
+</div>
+</div></td>
+</tr>
+</tbody><tfoot>
+<tr class="gt_sourcenotes odd">
+<td colspan="5" class="gt_sourcenote">Note: Each row adds up to 100%.</td>
+</tr>
+</tfoot>
+
+</table>
+
+</div>
+</div>
+</div>
+<p>The most obvious trend is that <hymn>When I Survey the Wondrous Cross (#1072)</hymn> is used the most as a sacrament hymn. Besides that, it seems like all hymns are used during the other three slots roughly equally.</p>
+</section>
+<section id="conclusion" class="level2">
+<h2 class="anchored" data-anchor-id="conclusion">Conclusion</h2>
+<p>During these 13 weeks since the seventh batch came out, it seems like people are treating this batch like the previous three batches. It took a few weeks for people to start to incorporate it into their schedules and after a month or so, it stayed steady with roughly 5% of wards drawing from it each week. I didn’t see super obvious trends within these 13 weeks or within sacrament meetings when drilling down to the individual hymns themselves.</p>
+
+
+</section>
+
+ ]]></description>
+  <category>general</category>
+  <category>frequency</category>
+  <category>new hymns</category>
+  <guid>https://hymnstats.joeystanley.com/posts/new_hymns_batch7/</guid>
+  <pubDate>Fri, 24 Jul 2026 06:00:00 GMT</pubDate>
+</item>
 <item>
   <title>Which hymns cluster with each other?</title>
   <dc:creator>Joey Stanley</dc:creator>
@@ -17759,627 +19941,6 @@ Note
   <category>new hymns</category>
   <guid>https://hymnstats.joeystanley.com/posts/new_hymns_batch2/</guid>
   <pubDate>Wed, 18 Sep 2024 06:00:00 GMT</pubDate>
-</item>
-<item>
-  <title>President Nelson’s 100th Birthday</title>
-  <dc:creator>Joey Stanley</dc:creator>
-  <link>https://hymnstats.joeystanley.com/posts/president_nelsons_birthday/</link>
-  <description><![CDATA[ 
-
-
-
-
-<p>On Monday, September 9th, President Russell M. Nelson celebrated his 100th birthday. Let’s see how some wards celebrated that through congregational hymns.</p>
-<p>When I wrote about hymns sung around <a href="../../posts/genreal_conference">General Conference</a>, I showed that a handful of prophet-related hymns spike around the first of April and especially October. They include <hymn>We Thank Thee, O God, for a Prophet (#19)</hymn>, <hymn>Come, Listen to a Prophet’s Voice (#21)</hymn>, <hymn>We Listen to a Prophet’s Voice (#22)</hymn>, <hymn>We Ever Pray for Thee (#23)</hymn>, and <hymn>God Bless Our Prophet Dear (#24)</hymn>. Each of those is at least three times more likely to be sung the last Sunday in September than they are during the rest of the year combined. Let’s work with that list, and see if there was an appreciable spike in any of them around September 9th this year.</p>
-<p>This plot shows what percentage of wards sing at least one of those five prophet-related hymns each week of 2024 so far. Obviously, there’s a huge spike the week after General Conference with a solid 25% of wards singing one of those hymns. Somewhat surprisingly, there were none in my dataset that sang any the week before! But, keep in mind that March 31st was Easter this year, so this is just illustrates that Easter trumps General Conference when it comes to hymn-singing. During most of the rest of the year, the number hovers around 5% or less of wards each week.</p>
-<div class="cell">
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://hymnstats.joeystanley.com/posts/president_nelsons_birthday/index_files/figure-html/unnamed-chunk-4-1.png" class="img-fluid figure-img" width="768"></p>
-</figure>
-</div>
-</div>
-</div>
-<p>Of course, the thing I want to highlight from this plot is the spike on September 8th. According to my dataset, around 18% of wards sang prophet-related hymns the day before President Nelson’s 100th birthday! This is a pretty cool look into how wards’ selection of congregational hymns can sometimes reflect church events.</p>
-<p>We can do a deeper dive to see which hymns contributed to that spike. The following plot focuses on the most recent few weeks and splits the data up by hymn.</p>
-<div class="cell">
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://hymnstats.joeystanley.com/posts/president_nelsons_birthday/index_files/figure-html/unnamed-chunk-5-1.png" class="img-fluid figure-img" width="768"></p>
-</figure>
-</div>
-</div>
-</div>
-<p>Here, we can see that <hymn>Come, Listen to a Prophet’s Voice (#21)</hymn> saw the biggest spike on September 8th. Close behind it, but with a more gradual rise and fall, as <hymn>We Thank Thee, O God, for a Prophet (#19)</hymn>. This by itself is pretty interesting because the latter is about 2½ times more common than the former overall. Now, overall in the six weeks shown in the plot, <hymn>We Thank Thee, O God, for a Prophet (#19)</hymn> was sung the most, but crucially not on the key date, September 8th. Next is <hymn>We Ever Pray for Thee (#23)</hymn>, a hymn that is normally sung only about once every 5–6 years. Finally, we saw <hymn>God Bless Our Prophet Dear (#24)</hymn>. It wasn’t super common on the 8th, but given that it’s normally sung only about once every 8–9 years, we’ll call that a small but important spike. I didn’t get reports of any wards singing <hymn>We Listen to a Prophet’s Voice (#22)</hymn> the day before President Nelson’s birthday, but there were a few in the weeks leading up to it.</p>
-<p>Honestly, I love that the hymns were a little different than around General Conference. We’re singing less about listening to what the prophet is saying and we’re singing more about how we pray for him. Even though not too many wards sang hymns related to prophets on September 8th, it’s a pretty cool insight into our church culture.</p>
-
-
-
- ]]></description>
-  <category>holidays</category>
-  <category>frequency</category>
-  <guid>https://hymnstats.joeystanley.com/posts/president_nelsons_birthday/</guid>
-  <pubDate>Tue, 17 Sep 2024 06:00:00 GMT</pubDate>
-</item>
-<item>
-  <title>How many of each card should a ward have?</title>
-  <dc:creator>Joey Stanley</dc:creator>
-  <link>https://hymnstats.joeystanley.com/posts/cards/</link>
-  <description><![CDATA[ 
-
-
-
-
-<p>I’ve never had a calling where I was the one to put the cards on the display to show the hymn numbers. But, with the data I have, I can now provide some recommendations on how many of each digit a pack of cards has because have a pretty good idea of how many cards wards have had to use. So, let’s take a look at what we can learn. This post is based on data from 22,573 wards prior to June 2 when the new hymns were released since those 1000s throw everything off!</p>
-<section id="number-of-digits-on-display" class="level2">
-<h2 class="anchored" data-anchor-id="number-of-digits-on-display">Number of digits on display</h2>
-<p>First, let’s take a look at the distribution of numbers across all the hymns in these sacrament meetings. This table shows what percentage of the cards displayed belonged to each number.</p>
-<div class="cell">
-<div class="cell-output-display">
-<div id="nrzazrjchp" style="padding-left:0px;padding-right:0px;padding-top:10px;padding-bottom:10px;overflow-x:auto;overflow-y:auto;width:auto;height:auto;">
-<style>#nrzazrjchp table {
-  font-family: system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-#nrzazrjchp thead, #nrzazrjchp tbody, #nrzazrjchp tfoot, #nrzazrjchp tr, #nrzazrjchp td, #nrzazrjchp th {
-  border-style: none;
-}
-
-#nrzazrjchp p {
-  margin: 0;
-  padding: 0;
-}
-
-#nrzazrjchp .gt_table {
-  display: table;
-  border-collapse: collapse;
-  line-height: normal;
-  margin-left: auto;
-  margin-right: auto;
-  color: #333333;
-  font-size: 16px;
-  font-weight: normal;
-  font-style: normal;
-  background-color: #FFFFFF;
-  width: auto;
-  border-top-style: solid;
-  border-top-width: 2px;
-  border-top-color: #A8A8A8;
-  border-right-style: none;
-  border-right-width: 2px;
-  border-right-color: #D3D3D3;
-  border-bottom-style: solid;
-  border-bottom-width: 2px;
-  border-bottom-color: #A8A8A8;
-  border-left-style: none;
-  border-left-width: 2px;
-  border-left-color: #D3D3D3;
-}
-
-#nrzazrjchp .gt_caption {
-  padding-top: 4px;
-  padding-bottom: 4px;
-}
-
-#nrzazrjchp .gt_title {
-  color: #333333;
-  font-size: 125%;
-  font-weight: initial;
-  padding-top: 4px;
-  padding-bottom: 4px;
-  padding-left: 5px;
-  padding-right: 5px;
-  border-bottom-color: #FFFFFF;
-  border-bottom-width: 0;
-}
-
-#nrzazrjchp .gt_subtitle {
-  color: #333333;
-  font-size: 85%;
-  font-weight: initial;
-  padding-top: 3px;
-  padding-bottom: 5px;
-  padding-left: 5px;
-  padding-right: 5px;
-  border-top-color: #FFFFFF;
-  border-top-width: 0;
-}
-
-#nrzazrjchp .gt_heading {
-  background-color: #FFFFFF;
-  text-align: center;
-  border-bottom-color: #FFFFFF;
-  border-left-style: none;
-  border-left-width: 1px;
-  border-left-color: #D3D3D3;
-  border-right-style: none;
-  border-right-width: 1px;
-  border-right-color: #D3D3D3;
-}
-
-#nrzazrjchp .gt_bottom_border {
-  border-bottom-style: solid;
-  border-bottom-width: 2px;
-  border-bottom-color: #D3D3D3;
-}
-
-#nrzazrjchp .gt_col_headings {
-  border-top-style: solid;
-  border-top-width: 2px;
-  border-top-color: #D3D3D3;
-  border-bottom-style: solid;
-  border-bottom-width: 2px;
-  border-bottom-color: #D3D3D3;
-  border-left-style: none;
-  border-left-width: 1px;
-  border-left-color: #D3D3D3;
-  border-right-style: none;
-  border-right-width: 1px;
-  border-right-color: #D3D3D3;
-}
-
-#nrzazrjchp .gt_col_heading {
-  color: #333333;
-  background-color: #FFFFFF;
-  font-size: 100%;
-  font-weight: normal;
-  text-transform: inherit;
-  border-left-style: none;
-  border-left-width: 1px;
-  border-left-color: #D3D3D3;
-  border-right-style: none;
-  border-right-width: 1px;
-  border-right-color: #D3D3D3;
-  vertical-align: bottom;
-  padding-top: 5px;
-  padding-bottom: 6px;
-  padding-left: 5px;
-  padding-right: 5px;
-  overflow-x: hidden;
-}
-
-#nrzazrjchp .gt_column_spanner_outer {
-  color: #333333;
-  background-color: #FFFFFF;
-  font-size: 100%;
-  font-weight: normal;
-  text-transform: inherit;
-  padding-top: 0;
-  padding-bottom: 0;
-  padding-left: 4px;
-  padding-right: 4px;
-}
-
-#nrzazrjchp .gt_column_spanner_outer:first-child {
-  padding-left: 0;
-}
-
-#nrzazrjchp .gt_column_spanner_outer:last-child {
-  padding-right: 0;
-}
-
-#nrzazrjchp .gt_column_spanner {
-  border-bottom-style: solid;
-  border-bottom-width: 2px;
-  border-bottom-color: #D3D3D3;
-  vertical-align: bottom;
-  padding-top: 5px;
-  padding-bottom: 5px;
-  overflow-x: hidden;
-  display: inline-block;
-  width: 100%;
-}
-
-#nrzazrjchp .gt_spanner_row {
-  border-bottom-style: hidden;
-}
-
-#nrzazrjchp .gt_group_heading {
-  padding-top: 8px;
-  padding-bottom: 8px;
-  padding-left: 5px;
-  padding-right: 5px;
-  color: #333333;
-  background-color: #FFFFFF;
-  font-size: 100%;
-  font-weight: initial;
-  text-transform: inherit;
-  border-top-style: solid;
-  border-top-width: 2px;
-  border-top-color: #D3D3D3;
-  border-bottom-style: solid;
-  border-bottom-width: 2px;
-  border-bottom-color: #D3D3D3;
-  border-left-style: none;
-  border-left-width: 1px;
-  border-left-color: #D3D3D3;
-  border-right-style: none;
-  border-right-width: 1px;
-  border-right-color: #D3D3D3;
-  vertical-align: middle;
-  text-align: left;
-}
-
-#nrzazrjchp .gt_empty_group_heading {
-  padding: 0.5px;
-  color: #333333;
-  background-color: #FFFFFF;
-  font-size: 100%;
-  font-weight: initial;
-  border-top-style: solid;
-  border-top-width: 2px;
-  border-top-color: #D3D3D3;
-  border-bottom-style: solid;
-  border-bottom-width: 2px;
-  border-bottom-color: #D3D3D3;
-  vertical-align: middle;
-}
-
-#nrzazrjchp .gt_from_md > :first-child {
-  margin-top: 0;
-}
-
-#nrzazrjchp .gt_from_md > :last-child {
-  margin-bottom: 0;
-}
-
-#nrzazrjchp .gt_row {
-  padding-top: 8px;
-  padding-bottom: 8px;
-  padding-left: 5px;
-  padding-right: 5px;
-  margin: 10px;
-  border-top-style: solid;
-  border-top-width: 1px;
-  border-top-color: #D3D3D3;
-  border-left-style: none;
-  border-left-width: 1px;
-  border-left-color: #D3D3D3;
-  border-right-style: none;
-  border-right-width: 1px;
-  border-right-color: #D3D3D3;
-  vertical-align: middle;
-  overflow-x: hidden;
-}
-
-#nrzazrjchp .gt_stub {
-  color: #333333;
-  background-color: #FFFFFF;
-  font-size: 100%;
-  font-weight: initial;
-  text-transform: inherit;
-  border-right-style: solid;
-  border-right-width: 2px;
-  border-right-color: #D3D3D3;
-  padding-left: 5px;
-  padding-right: 5px;
-}
-
-#nrzazrjchp .gt_stub_row_group {
-  color: #333333;
-  background-color: #FFFFFF;
-  font-size: 100%;
-  font-weight: initial;
-  text-transform: inherit;
-  border-right-style: solid;
-  border-right-width: 2px;
-  border-right-color: #D3D3D3;
-  padding-left: 5px;
-  padding-right: 5px;
-  vertical-align: top;
-}
-
-#nrzazrjchp .gt_row_group_first td {
-  border-top-width: 2px;
-}
-
-#nrzazrjchp .gt_row_group_first th {
-  border-top-width: 2px;
-}
-
-#nrzazrjchp .gt_summary_row {
-  color: #333333;
-  background-color: #FFFFFF;
-  text-transform: inherit;
-  padding-top: 8px;
-  padding-bottom: 8px;
-  padding-left: 5px;
-  padding-right: 5px;
-}
-
-#nrzazrjchp .gt_first_summary_row {
-  border-top-style: solid;
-  border-top-color: #D3D3D3;
-}
-
-#nrzazrjchp .gt_first_summary_row.thick {
-  border-top-width: 2px;
-}
-
-#nrzazrjchp .gt_last_summary_row {
-  padding-top: 8px;
-  padding-bottom: 8px;
-  padding-left: 5px;
-  padding-right: 5px;
-  border-bottom-style: solid;
-  border-bottom-width: 2px;
-  border-bottom-color: #D3D3D3;
-}
-
-#nrzazrjchp .gt_grand_summary_row {
-  color: #333333;
-  background-color: #FFFFFF;
-  text-transform: inherit;
-  padding-top: 8px;
-  padding-bottom: 8px;
-  padding-left: 5px;
-  padding-right: 5px;
-}
-
-#nrzazrjchp .gt_first_grand_summary_row {
-  padding-top: 8px;
-  padding-bottom: 8px;
-  padding-left: 5px;
-  padding-right: 5px;
-  border-top-style: double;
-  border-top-width: 6px;
-  border-top-color: #D3D3D3;
-}
-
-#nrzazrjchp .gt_last_grand_summary_row_top {
-  padding-top: 8px;
-  padding-bottom: 8px;
-  padding-left: 5px;
-  padding-right: 5px;
-  border-bottom-style: double;
-  border-bottom-width: 6px;
-  border-bottom-color: #D3D3D3;
-}
-
-#nrzazrjchp .gt_striped {
-  background-color: rgba(128, 128, 128, 0.05);
-}
-
-#nrzazrjchp .gt_table_body {
-  border-top-style: solid;
-  border-top-width: 2px;
-  border-top-color: #D3D3D3;
-  border-bottom-style: solid;
-  border-bottom-width: 2px;
-  border-bottom-color: #D3D3D3;
-}
-
-#nrzazrjchp .gt_footnotes {
-  color: #333333;
-  background-color: #FFFFFF;
-  border-bottom-style: none;
-  border-bottom-width: 2px;
-  border-bottom-color: #D3D3D3;
-  border-left-style: none;
-  border-left-width: 2px;
-  border-left-color: #D3D3D3;
-  border-right-style: none;
-  border-right-width: 2px;
-  border-right-color: #D3D3D3;
-}
-
-#nrzazrjchp .gt_footnote {
-  margin: 0px;
-  font-size: 90%;
-  padding-top: 4px;
-  padding-bottom: 4px;
-  padding-left: 5px;
-  padding-right: 5px;
-}
-
-#nrzazrjchp .gt_sourcenotes {
-  color: #333333;
-  background-color: #FFFFFF;
-  border-bottom-style: none;
-  border-bottom-width: 2px;
-  border-bottom-color: #D3D3D3;
-  border-left-style: none;
-  border-left-width: 2px;
-  border-left-color: #D3D3D3;
-  border-right-style: none;
-  border-right-width: 2px;
-  border-right-color: #D3D3D3;
-}
-
-#nrzazrjchp .gt_sourcenote {
-  font-size: 90%;
-  padding-top: 4px;
-  padding-bottom: 4px;
-  padding-left: 5px;
-  padding-right: 5px;
-}
-
-#nrzazrjchp .gt_left {
-  text-align: left;
-}
-
-#nrzazrjchp .gt_center {
-  text-align: center;
-}
-
-#nrzazrjchp .gt_right {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-#nrzazrjchp .gt_font_normal {
-  font-weight: normal;
-}
-
-#nrzazrjchp .gt_font_bold {
-  font-weight: bold;
-}
-
-#nrzazrjchp .gt_font_italic {
-  font-style: italic;
-}
-
-#nrzazrjchp .gt_super {
-  font-size: 65%;
-}
-
-#nrzazrjchp .gt_footnote_marks {
-  font-size: 75%;
-  vertical-align: 0.4em;
-  position: initial;
-}
-
-#nrzazrjchp .gt_asterisk {
-  font-size: 100%;
-  vertical-align: 0;
-}
-
-#nrzazrjchp .gt_indent_1 {
-  text-indent: 5px;
-}
-
-#nrzazrjchp .gt_indent_2 {
-  text-indent: 10px;
-}
-
-#nrzazrjchp .gt_indent_3 {
-  text-indent: 15px;
-}
-
-#nrzazrjchp .gt_indent_4 {
-  text-indent: 20px;
-}
-
-#nrzazrjchp .gt_indent_5 {
-  text-indent: 25px;
-}
-</style>
-
-<table class="gt_table caption-top table table-sm table-striped small" data-quarto-bootstrap="false">
-<thead>
-<tr class="gt_col_headings header">
-<th id="digit" class="gt_col_heading gt_columns_bottom_border gt_right" data-quarto-table-cell-role="th" scope="col">digit</th>
-<th id="percent" class="gt_col_heading gt_columns_bottom_border gt_right" data-quarto-table-cell-role="th" scope="col">percent</th>
-</tr>
-</thead>
-<tbody class="gt_table_body">
-<tr class="odd">
-<td class="gt_row gt_right" headers="digit">0</td>
-<td class="gt_row gt_right" headers="percent">7.51%</td>
-</tr>
-<tr class="even">
-<td class="gt_row gt_right" headers="digit">1</td>
-<td class="gt_row gt_right" headers="percent">24.03%</td>
-</tr>
-<tr class="odd">
-<td class="gt_row gt_right" headers="digit">2</td>
-<td class="gt_row gt_right" headers="percent">15.63%</td>
-</tr>
-<tr class="even">
-<td class="gt_row gt_right" headers="digit">3</td>
-<td class="gt_row gt_right" headers="percent">8.74%</td>
-</tr>
-<tr class="odd">
-<td class="gt_row gt_right" headers="digit">4</td>
-<td class="gt_row gt_right" headers="percent">6.64%</td>
-</tr>
-<tr class="even">
-<td class="gt_row gt_right" headers="digit">5</td>
-<td class="gt_row gt_right" headers="percent">5.54%</td>
-</tr>
-<tr class="odd">
-<td class="gt_row gt_right" headers="digit">6</td>
-<td class="gt_row gt_right" headers="percent">6.26%</td>
-</tr>
-<tr class="even">
-<td class="gt_row gt_right" headers="digit">7</td>
-<td class="gt_row gt_right" headers="percent">8.18%</td>
-</tr>
-<tr class="odd">
-<td class="gt_row gt_right" headers="digit">8</td>
-<td class="gt_row gt_right" headers="percent">8.05%</td>
-</tr>
-<tr class="even">
-<td class="gt_row gt_right" headers="digit">9</td>
-<td class="gt_row gt_right" headers="percent">9.43%</td>
-</tr>
-</tbody>
-</table>
-
-</div>
-</div>
-</div>
-<p>It shouldn’t come as too much of a surprise that the most common digit is <code>1</code>. After all, the sacrament hymns all include at least one of them. I guess what’s surprising is <em>just</em> how much more common it is. It’s almost five times as common as <code>5</code> for some reason. We can plot these numbers. Here’s a plot to show these visually, which highlights the difference between them. Interestingly, the numbers <code>7</code>–<code>9</code> are slightly more common, probably because they’re used in the sacrament hymns which are hymns 169–196.</p>
-<div class="cell">
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://hymnstats.joeystanley.com/posts/cards/index_files/figure-html/unnamed-chunk-4-1.png" class="img-fluid figure-img" width="768"></p>
-</figure>
-</div>
-</div>
-</div>
-</section>
-<section id="which-digits-are-most-common" class="level2">
-<h2 class="anchored" data-anchor-id="which-digits-are-most-common">Which digits are most common?</h2>
-<p>So now what we can do is rather than look at all the data at once, we could look at each sacrament meeting individually. If a quarter of the cards used are <code>1</code>s, and the most number of cards used on a typical sacrament meeting is twelve (four hymns, each with three digits), then about three of them are predicted to be <code>1</code>s. Let’s see what the data actually shows though.</p>
-<p>First off, the following plot shows the distribution how many cards are used each week. About 37% of meetings have nine digits on display. You’d see this if you didn’t sing an intermediate hymn and all three hymns that were sung were hymn 100–341. Another 19% have eight digits, which would mean one of the three hymns is between 11 and 99. Just a few wards only displayed five digits, which happens when the opening and closing hymn are between <code>1</code> and <code>9</code> and a typical sacrament hymn.</p>
-<div class="cell">
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://hymnstats.joeystanley.com/posts/cards/index_files/figure-html/unnamed-chunk-5-1.png" class="img-fluid figure-img" width="768"></p>
-</figure>
-</div>
-</div>
-</div>
-<p>The plot above shows that, once in a very great while, you might see a sacrament meeting with only four cards used. This happened twice in my dataset. Both from the same ward in American Fork in March 2021. On one week, they sang <hymn>Dearest Children, God Is Near You (#96)</hymn> as the sacrament hymn and on the next week, they sang <hymn>For the Beauty of the Earth (#92)</hymn> as the sacrament hymn. It is <a href="../../posts/sacrament">very unusual</a> to sing anything outside of hymns 169–196. But, as rare as it is to do that, what makes these doubly unusual is that both the opening and closing hymns were one of the nine hymns between <code>1</code> and <code>9</code>. That means only four digits were on display. Pretty cool. Not sure what was going on in that ward, but it’s pretty cool that I caught it happening.</p>
-<p>Going back to the individual digits, we can now go back and see how many of each are on display each week in a ward. I looked through all the sacrament meetings I have data from, and counted up how many of each digit was on display. I then took the average across all meetings. Those averages are displayed in this plot below. I know it’s nonsensical to think of 2.2 cards, but these are averages after all.</p>
-<div class="cell">
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://hymnstats.joeystanley.com/posts/cards/index_files/figure-html/unnamed-chunk-7-1.png" class="img-fluid figure-img" width="672"></p>
-</figure>
-</div>
-</div>
-</div>
-</section>
-<section id="how-many-cards-of-each-digit-do-we-need" class="level2">
-<h2 class="anchored" data-anchor-id="how-many-cards-of-each-digit-do-we-need">How many cards of each digit do we need?</h2>
-<p>The above plot is the same as the one above that showed the proportion of numbers on display across all meetings. So, let’s make it more useful. What if we consider a different question. How many copies of each digit should come in a standard pack distributed by the church? You probably don’t need twelve of each number because you’re never going to sing hymn 111 four times. But you want more than what the numbers in the above plot show, because it means half the time you won’t have enough. The following plot shows how many cards you’d need to have enough to display the hymns used in the sacrament meetings I have data from.</p>
-<div class="cell">
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://hymnstats.joeystanley.com/posts/cards/index_files/figure-html/unnamed-chunk-9-1.png" class="img-fluid figure-img" width="624"></p>
-</figure>
-</div>
-</div>
-</div>
-<p>For the <code>1</code>s, yes, there was a sacrament meeting that used a whopping eight of them. It was a ward in Maryland in 2017 and they sang <hymn>Rock of Ages (#111)</hymn>, <hymn>Again, Our Dear Redeeming Lord (#179)</hymn>, <hymn>I’m a Pilgrim, I’m a Stranger (#121)</hymn>, and <hymn>Our Savior’s Love (#113)</hymn>. So, nothing out of the ordinary I don’t think, but it just so happens that they had a lot of <code>1</code>s. They could theoretically have had a ninth <code>1</code> if they had sung <hymn>With Humble Heart (#171)</hymn>, <hymn>Jesus of Nazareth, Savior and King (#181)</hymn>, or <hymn>Behold the Great Redeemer Die (#191)</hymn> as the sacrament hymn. So I think the most you’d see for any number is nine.</p>
-<p>Two sacrament meetings used seven <code>2</code>s. This was mostly done by singing multiple hymns in the 220–229 range. But the most possible I suppose would be eight, if you sang the rather unusual hymn <hymn>Hear Thou Our Hymn, O Lord (#222)</hymn>, a sacrament hymn ending in <code>2</code>, and two others each with two <code>2</code>s. I saw six threes one time; it was around the 4th of July and they sang <hymn>America the Beautiful (#338)</hymn> and <hymn>My Country, ’Tis of Thee (#339)</hymn>, and both of the other hymns had one <code>3</code> in it. Unless you’re singing the Men’s Choir version of <hymn>High on the Mountain Top (#333)</hymn> or another hymn in the 330s, it’s only really possible to get just one more, for a maximum of seven.</p>
-<p>Because we don’t have hymns 444, 555, etc., you can’t get as many of the other digits. For <code>4</code>s–<code>9</code>s, you could in theory sing something like 44, 174, 144, and 244, which would be seven, but that would be pretty unusual. The closest I had to maxing out one of these other digits a ward in St.&nbsp;George that sang <hymn>Redeemer of Israel (#6)</hymn>, <hymn>As Now We Take the Sacrament (#169)</hymn>, <hymn>Abide with Me! (#166)</hymn>, and <hymn>Rejoice, the Lord Is King! (#66)</hymn> for a total of six <code>6</code>s. (No other ward has come close with even five <code>6</code>s!) The other was a ward in 2022 in Maryland that had six <code>7</code>s by singing <hymn>As I Search the Holy Scriptures (#277)</hymn>, <hymn>’Tis Sweet to Sing the Matchless Love (#177)</hymn>, <hymn>Oh, Holy Words of Truth and Love (#271)</hymn> and <hymn>The Iron Rod (#274)</hymn>. I have no instance of a sacrament meeting that had more than five <code>0</code>s, 4<code>s,</code>5<code>s,</code>8<code>s, or</code>9`s.</p>
-</section>
-<section id="so-how-many-cards-should-we-put-in-a-pack" class="level2">
-<h2 class="anchored" data-anchor-id="so-how-many-cards-should-we-put-in-a-pack">So how many cards should we put in a pack?</h2>
-<p>In my building, there are six cards for each number. I don’t know if that’s a standard set you’d get from Distribution, but it’s probably similar to many other buildings. While it’s theoretically possible to use all six of the higher numbers, as we’ve seen so far, that is extremely rare. Less than one in 22,573 sacrament meetings. I’ll bet we could get away with putting only five cards for the numbers <code>4</code>–<code>9</code> and hardly anyone would ever need more than that. Even three just three of each card would be good 99.2% of the time, which means you’d run out of cards about once in two and a half years! With four, you’d be good except maybe one sacrament meeting every 25 years.</p>
-<p>However, though still extremely rare, I do have instances of wards that would have run out of some numbers. In just 14 sacrament meetings (0.06%), a ward needed more than six <code>1</code>s. And in two sacrament meetings (0.009%), they ran out of <code>2</code>s.</p>
-<p>So, I wonder if we should distribute maybe four <code>4</code>–<code>9</code>s and <code>0</code>s, five <code>3</code>s, and seven <code>1</code>-<code>2</code>s. That’d be a 13 fewer cards than what comes in a standard pack now and it would still cover almost everything that I’ve seen.</p>
-<p>Of course all this goes out the window with the new hymns because they’re temporarily in the thousands, so we’ll need more <code>1</code>s and <code>0</code>s. And when the next hymnal comes out, all the numbers will be adjusted again depending on how many hymns we have (we’ll most likely have a hymn 444 for example) and where within the hymnal the sacrament hymns are (I’m thinking in the 200–250 range most likely).</p>
-
-
-</section>
-
- ]]></description>
-  <category>general</category>
-  <guid>https://hymnstats.joeystanley.com/posts/cards/</guid>
-  <pubDate>Mon, 16 Sep 2024 06:00:00 GMT</pubDate>
-  <media:content url="https://hymnstats.joeystanley.com/posts/cards/cover.png" medium="image" type="image/png" height="89" width="144"/>
 </item>
 </channel>
 </rss>

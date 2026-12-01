@@ -8,7 +8,6 @@ categories:
   - frequency
   - new hymns
 reference-location: margin
-draft: TRUE
 ---
 
 ```{r, include = FALSE}
@@ -21,8 +20,8 @@ rmarkdown::render("../../_scripts/analysis_functions.Rmd")
 sf <- stamp("June 2", quiet = TRUE)
 
 # get last Sunday
-last_sunday <- ymd(floor_date(today(), "week"))
-# last_sunday <- batch8_release_date
+# last_sunday <- ymd(floor_date(today(), "week"))
+last_sunday <- batch8_release_date
 library(gtExtras)
 ```
 
@@ -30,7 +29,6 @@ library(gtExtras)
 
 
 ```{r}
-general_conference_dates <- ymd("2024-10-06", "2025-04-06", "2025-10-04", "2025-10-05", "2026-04-05")
 get_meetings_since_release <- function(.date) {
     freqs |> 
         filter(date >= ymd(.date),
@@ -80,9 +78,9 @@ n_weeks_since_release7 <- get_n_weeks_since_release(meetings_since_release7)
 ```
 
 
-On July 23, 2026, the church [released]() the seventh batch of new hymns. In previous posts, I have covered in detail the previous batches of hymns and how they were incorporated into sacrament meetings. This page covers period since when the seventh batch came out until now.
+On July 23, 2026, the church [released]() the seventh batch of new hymns. In previous posts, I have covered in detail the previous batches of hymns and how they were incorporated into sacrament meetings. This page covers period since when the seventh batch came out until October 29th when the eighth batch came out.
 
-Currently I have data from `r scales::comma(n_meetings_since_release7)` sacrament meetings from `r scales::comma(n_wards_since_release7)` wards since July 23, 2026. Here's how much data I have for each week so far, just so you have an idea of what I'm working with.
+Currently I have data from `r scales::comma(n_meetings_since_release7)` sacrament meetings from `r scales::comma(n_wards_since_release7)` wards between July 23 and October 25, 2026. Here's how much data I have for each week so far, just so you have an idea of what I'm working with.
 
 ```{r, include = TRUE}
 meetings_since_release7 |> 
@@ -92,7 +90,7 @@ meetings_since_release7 |>
     rename(wards = n) |> 
     gt() |> 
     tab_header(title = "Number of wards I have data from, by week",
-               subtitle = "Since July 23, 2026")
+               subtitle = "Between July 23 and October 25, 2026")
 ```
 
 
@@ -105,7 +103,7 @@ meetings_since_release7 |>
 
 ## How many wards sang new hymns each week?
 
-The following plot show what percentage of wards sang from each of the new batches of hymns, per week, since June 2024 when the new hymns started getting rolled out. I've included data from all batches just so you can compare them to each other.
+The following plot show what percentage of wards sang from each of the new batches of hymns, per week, since June 2024 when the new hymns started getting rolled out. I've included data from all batches just so you can compare them to each other. You can toggle between the full view since June 2024 and a zoomed in view from just the final six months.
 
 ```{r, fig.height = 4, fig.width = 8}
 count_new_hymns <- function(.category_name, .hymns) {
@@ -264,6 +262,13 @@ p +
     labs(title = paste0("Percentage of wards singing new hymns since ", sf(six_months_ago), ", ", year(six_months_ago))) + 
     coord_cartesian(xlim = c(ymd(batch5_release_date), ymd(last_sunday)+1))
 ```
+
+So, as far as trends go with just the seventh batch, there's admittedly not a lot. First, as you can see it took about five weeks for people to really start to use them. Since then, it has held relatively stable with about 3--5% of wards singing from that selection each week. This is remarkably consistent with the sixth, fifth, and fourth batches: all four of the most recent batches are hovering around that 5% mark each week while the first three continue to be the most popular batches.
+
+An interesting thing to note is the gray line, which represents the number of wards each week that *don't* sing one of the new hymns. The occasional spikes correspond to holidays like Fourth of July when people sing from the 1985 hymnal since there are no new hymns that are directly relevant to them. However, disregarding the spikes, we see a pretty consistent trend of dots being around the 45% mark. So if each week about 45% of wards don't sing a new hymn, then we can say that about 55% of wards---over half!---in a given week are singing a new hymn. The first time that boundary was crossed was in summer 2025 and it hovered around then for the rest of the year (except around holidays). Since 2026, it has pretty consistently been below 50%. Recently, on October 18th, we hit a new high water mark: 60.5% of wards that week sang at least one new hymn. Pretty cool.
+
+
+
 ### Since the new hymns came out
 
 ```{r, include = TRUE, fig.height = 5.5, fig.width = 14}
@@ -339,12 +344,14 @@ data_to_plot |>
 ```
 
 
-Here it's easier to see that the first two months of the sixth batch have been the least popular out of any batch so far. It has gotten about as popular as the other batches since then, but it still lags just a little bit.
+In this case, you can see how quickly each batch is adopted. Above, I pointed out that it took about 5 weeks for the seventh batch to really start getting used. The sixth batch was even slower than that, not really taking off until the 7th week. I think this is a decent estimate of the typical number of weeks ward music coordinators plan ahead. Of course there is wild variation with some planning months in advance and others just a few days. But on average, it seems like when new batches come out, people start to incorporate them in their next available slots. This is in contrast to the first three batches---especially the first one---where people changed plans in order to sing the new hymns. People seem less willing to do that nowadays.  
+
+Since the seventh batch began being used, its popularity has been roughly stead and has been similar to that of the previous three batches a couple months after their respective release dates. Interestingly, I see a bit of a peak around 10 weeks in and then a slight decrease after that. Perhaps that's how long it takes to sing through all the new hymns a music coordinator cares to try out. 
 
 
 ## What hymns are most popular?
 
-The following table shows the hymns from the sixth batch in order of how popular they are.  
+The following table shows the hymns from the seventh batch in order of how popular they have been.  
 
 ```{r, include = TRUE}
 meetings_since_release7 |> 
@@ -374,12 +381,13 @@ meetings_since_release7 |>
 ```
 
 
+The most popular one from this batch has been <hymn>`r hymn(1070)`</hymn>. This might be the first time that a non-SATB hymn is the most popular one in a batch. About 7% of wards have sung that hymn so far. Next is <hymn>`r hymn(1072)`</hymn>, which is a traditional Christian hymn, so I'm glad to see that it is being used. The rest are less popular, with the least popular one being <hymn>`r hymn(1067)`</hymn>.
 
 ## What hymns are most popular each week?
 
-This plot shows how popular each hymn is each week.
+This plot shows how popular each hymn is on a week by week basis. Keep in mind that these percentages refer to the percent of wards that sing *from the seventh batch* within each week. 
 
-```{r, include = FALSE, warning = FALSE, message = FALSE, fig.height = 7, fig.width = 13}
+```{r, include = TRUE, warning = FALSE, message = FALSE, fig.height = 7, fig.width = 13}
 #| column: page
 meetings_since_release7 |>
      filter(hymn_num %in% batch7_hymn_nums) |>
@@ -417,14 +425,15 @@ meetings_since_release7 |>
      theme_bw()
 ```
 
+As has been the case for the past few batches, I'm running into data sparsity issues, so the reliability of these numbers is a little low. 
 
-
+Unlike other hymns and other batches, there aren't a lot of striking patterns. Previously, I've shown cases where some peak around certain holidays, or some were introduced during the first few weeks and then waned off, or the opposite pattern. But, looking through these lines, I don't really see any obvious trends that aren't dismissed by data sparsity. Perhaps the clearest trend is with <hymn>`r hymn(1065)`</hymn>, which appears to have taken the longest to really get started. 
 
 ## When during meetings are these hymns sung?
 
-This table shows when during sacrament meetings these hymns have been sung.
+Finaly, this table shows when during sacrament meetings these hymns have been sung.
 
-```{r, include = FALSE}
+```{r, include = TRUE}
 meetings_since_release7 |>
     mutate(hymn_num = convert_to_2000(hymn_num)) |> 
     filter(hymn_num %in% batch7_hymn_nums,
@@ -452,9 +461,9 @@ meetings_since_release7 |>
     tab_source_note("Note: Each row adds up to 100%.")
 ```
 
-
+The most obvious trend is that <hymn>`r hymn(1072)`</hymn> is used the most as a sacrament hymn. Besides that, it seems like all hymns are used during the other three slots roughly equally. 
 
 ## Conclusion
 
-
+During these 13 weeks since the seventh batch came out, it seems like people are treating this batch like the previous three batches. It took a few weeks for people to start to incorporate it into their schedules and after a month or so, it stayed steady with roughly 5% of wards drawing from it each week. I didn't see super obvious trends within these 13 weeks or within sacrament meetings when drilling down to the individual hymns themselves.
 
