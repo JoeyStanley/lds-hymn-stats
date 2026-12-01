@@ -120,6 +120,7 @@ freqs %>%
     cleveland(return = "table") %>%
     mutate(hymn_num = as.numeric(as.character(hymn_num))) %>%
     full_join(name_num_lookup, by = c("hymn_name", "hymn_num")) %>%
+    filter(hymn_num %in% c(1:341) | n < 0) |> 
     process_table()
 ```
 
